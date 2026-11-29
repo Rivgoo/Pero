@@ -1,0 +1,85 @@
+.content {
+  z-index: var(--z-tooltip);
+  background-color: var(--color-bg-surface-elevated);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-micro);
+  letter-spacing: var(--tracking-wide);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-md);
+  user-select: none;
+  max-width: 260px;
+  text-align: center;
+  text-wrap: balance;
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.content[data-state='delayed-open'][data-side='top'] {
+  animation-name: tooltipSlideDown;
+}
+
+.content[data-state='delayed-open'][data-side='bottom'] {
+  animation-name: tooltipSlideUp;
+}
+
+.content[data-state='delayed-open'][data-side='left'] {
+  animation-name: tooltipSlideRight;
+}
+
+.content[data-state='delayed-open'][data-side='right'] {
+  animation-name: tooltipSlideLeft;
+}
+
+.arrow {
+  fill: var(--color-bg-surface-elevated);
+  stroke: var(--color-border-default);
+  stroke-width: 1px;
+}
+
+@keyframes tooltipSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tooltipSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tooltipSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tooltipSlideLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}

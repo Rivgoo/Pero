@@ -1,0 +1,115 @@
+:host,
+:host([data-theme='light']) {
+  color-scheme: light;
+
+  /* Exact parity with shared/styles/tokens.css (Archival Paper — Light) */
+  --sand-50: oklch(0.98 0.006 75);
+  --sand-100: oklch(0.95 0.012 75);
+  --sand-200: oklch(0.90 0.018 75);
+  --sand-300: oklch(0.83 0.022 75);
+  --sand-500: oklch(0.55 0.020 75);
+  --sand-600: oklch(0.45 0.018 75);
+
+  --espresso-900: oklch(0.16 0.015 65);
+  --orange-500: oklch(0.60 0.17 40);
+  --orange-600: oklch(0.50 0.16 40);
+  --orange-muted: oklch(0.96 0.035 40);
+
+  --pero-bg-surface: oklch(1 0 0);
+  --pero-bg-elevated: oklch(1 0 0);
+  --pero-bg-hover: var(--sand-100);
+  --pero-bg-trough: var(--sand-50);
+
+  --pero-text-primary: var(--espresso-900);
+  --pero-text-secondary: var(--sand-600);
+  --pero-text-tertiary: var(--sand-500);
+  --pero-text-inverse: oklch(1 0 0);
+
+  --pero-border-subtle: var(--sand-200);
+  --pero-border-default: var(--sand-300);
+
+  --pero-accent-primary: var(--orange-500);
+  --pero-accent-primary-text: var(--orange-600);
+  --pero-accent-primary-hover: oklch(0.54 0.16 40);
+  --pero-accent-muted: var(--orange-muted);
+  --pero-accent-muted-border: oklch(0.86 0.075 40);
+
+  --pero-success: oklch(0.42 0.10 150);
+  --pero-success-bg: oklch(0.95 0.03 150);
+  --pero-error: oklch(0.48 0.15 22);
+  --pero-error-bg: oklch(0.96 0.028 22);
+  --pero-error-border: oklch(0.86 0.065 22);
+  --pero-error-hover: oklch(0.92 0.048 22);
+
+  /* Calm, refined diagnostic channel tokens */
+  --pero-diag-spelling: oklch(0.56 0.17 22);
+  --pero-diag-spelling-bg: oklch(0.56 0.17 22 / 0.11);
+  --pero-diag-grammar: oklch(0.60 0.13 70);
+  --pero-diag-grammar-bg: oklch(0.60 0.13 70 / 0.12);
+  --pero-diag-mechanics: oklch(0.54 0.13 252);
+  --pero-diag-mechanics-bg: oklch(0.54 0.13 252 / 0.11);
+  --pero-diag-style: oklch(0.54 0.13 305);
+  --pero-diag-style-bg: oklch(0.54 0.13 305 / 0.11);
+
+  --pero-shadow-popover:
+    0 12px 30px -6px oklch(0.16 0.015 65 / 0.14),
+    0 3px 10px -2px oklch(0.16 0.015 65 / 0.07);
+  --pero-shadow-pill: 0 2px 8px oklch(0.16 0.015 65 / 0.12);
+}
+
+:host([data-theme='dark']) {
+  color-scheme: dark;
+
+  /* Exact parity with shared/styles/tokens.css (Graphite Ink — Dark) */
+  --espresso-700: oklch(0.28 0.015 65);
+  --espresso-800: oklch(0.20 0.018 65);
+  --espresso-900: oklch(0.16 0.015 65);
+  --espresso-950: oklch(0.12 0.012 65);
+  --sand-50: oklch(0.98 0.006 75);
+  --sand-300: oklch(0.83 0.022 75);
+  --sand-500: oklch(0.55 0.020 75);
+
+  --orange-400: oklch(0.70 0.15 40);
+  --orange-500: oklch(0.60 0.17 40);
+  --orange-muted-dark: oklch(0.24 0.045 40);
+
+  --pero-bg-surface: var(--espresso-800);
+  --pero-bg-elevated: oklch(0.23 0.018 65);
+  --pero-bg-hover: oklch(0.25 0.017 65);
+  --pero-bg-trough: var(--espresso-900);
+
+  --pero-text-primary: var(--sand-50);
+  --pero-text-secondary: var(--sand-300);
+  --pero-text-tertiary: var(--sand-500);
+  --pero-text-inverse: var(--espresso-950);
+
+  --pero-border-subtle: var(--espresso-700);
+  --pero-border-default: oklch(0.32 0.016 65);
+
+  --pero-accent-primary: var(--orange-400);
+  --pero-accent-primary-text: oklch(0.76 0.13 40);
+  --pero-accent-primary-hover: var(--orange-500);
+  --pero-accent-muted: var(--orange-muted-dark);
+  --pero-accent-muted-border: oklch(0.37 0.075 40);
+
+  --pero-success: oklch(0.76 0.11 150);
+  --pero-success-bg: oklch(0.22 0.04 150);
+  --pero-error: oklch(0.75 0.13 22);
+  --pero-error-bg: oklch(0.23 0.042 22);
+  --pero-error-border: oklch(0.35 0.07 22);
+  --pero-error-hover: oklch(0.28 0.06 22);
+
+  --pero-diag-spelling: oklch(0.68 0.16 22);
+  --pero-diag-spelling-bg: oklch(0.68 0.16 22 / 0.16);
+  --pero-diag-grammar: oklch(0.76 0.12 75);
+  --pero-diag-grammar-bg: oklch(0.76 0.12 75 / 0.16);
+  --pero-diag-mechanics: oklch(0.68 0.12 252);
+  --pero-diag-mechanics-bg: oklch(0.68 0.12 252 / 0.16);
+  --pero-diag-style: oklch(0.72 0.12 305);
+  --pero-diag-style-bg: oklch(0.72 0.12 305 / 0.16);
+
+  --pero-shadow-popover:
+    0 16px 36px -6px oklch(0 0 0 / 0.50),
+    0 4px 12px -2px oklch(0 0 0 / 0.34);
+  --pero-shadow-pill: 0 3px 10px oklch(0 0 0 / 0.38);
+}

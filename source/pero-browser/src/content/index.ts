@@ -1,50 +1,40 @@
-import './styles.css';
-import { InputSession } from './logic/session';
+import {
+  isContentTabMessage,
+  MessageTypes,
+  type MessageResponse
+} from '../shared/contracts/messages.contracts';
+import { SessionController } from './session/SessionController';
 
-class SessionManager {
-  private activeSession: InputSession | null = null;
-  private activeElement: HTMLElement | null = null;
+const controller = new SessionController();
+void controller.initialize();
 
-  initialize(): void {
-    document.addEventListener('focusin', this.handleFocusIn, true);
-  }
-
-  private handleFocusIn = (event: FocusEvent): void => {
-    const target = event.target as HTMLElement;
-
-    if (this.activeSession && target === this.activeElement) {
-      return;
-    }
-
-    this.clearCurrentSession();
-
-    if (this.isSupportedInput(target)) {
-      if (target.readOnly || target.disabled) return;
-
-      this.activeElement = target;
-      this.activeSession = new InputSession(target);
-    }
-  };
-
-  private clearCurrentSession(): void {
-    if (this.activeSession) {
-      this.activeSession.destroy();
-      this.activeSession = null;
-      this.activeElement = null;
-    }
-  }
-
-  private isSupportedInput(element: HTMLElement): element is HTMLInputElement | HTMLTextAreaElement {
-    if (element.tagName === 'TEXTAREA') return true;
-
-    if (element.tagName === 'INPUT') {
-      const input = element as HTMLInputElement;
-      return input.type === 'text' || input.type === 'search';
-    }
-
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  if (!isContentTabMessage(message)) {
     return false;
   }
-}
 
-const sessionManager = new SessionManager();
-sessionManager.initialize();
+  if (message.type === MessageTypes.TabGetPageState) {
+    sendResponse({
+      success: true,
+      data: controller.getPageState()
+    } as MessageResponse<unknown>);
+    return false;
+  }
+
+  if (message.type === MessageTypes.TabRestoreMutedFields) {
+    controller
+      .restoreMutedFields()
+      .then(() => {
+        sendResponse({ success: true } as MessageResponse<void>);
+      })
+      .catch((error: unknown) => {
+        sendResponse({
+          success: false,
+          error: error instanceof Error ? error.message : String(error)
+        } as MessageResponse<void>);
+      });
+    return true;
+  }
+
+  return false;
+});

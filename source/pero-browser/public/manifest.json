@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Pero",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Smart assistant for Ukrainian writing. Pero identifies grammar, punctuation, and typography errors.",
   "permissions": [
     "storage",
-    "offscreen"
+    "offscreen",
+    "alarms",
+    "activeTab"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
@@ -15,7 +17,7 @@
       "resources": [
         "wasm/*",
         "content.js",
-        "*.js"
+        "chunks/*.js"
       ],
       "matches": [
         "<all_urls>"
@@ -49,9 +51,8 @@
       "js": [
         "content-loader.js"
       ],
-      "css": [
-        "content.css"
-      ]
+      "all_frames": true,
+      "match_about_blank": false
     }
   ]
 }

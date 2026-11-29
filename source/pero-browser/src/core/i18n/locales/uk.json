@@ -1,11 +1,22 @@
 {
   "fixes": {
     "fix.delete_symbol": "Видалити",
+    "fix.delete_symbol_char": "Видалити «{char}»",
     "fix.delete_whitespace": "Видалити пробіл",
     "fix.insert": "Вставити",
-    "fix.add_to_dictionary": "Додати «{word}» до словника"
+    "fix.insert_space": "Додати пробіл",
+    "fix.single_space": "Один пробіл",
+    "fix.add_to_dictionary": "Додати «{word}» до словника",
+    "fix.ignore_session": "Пропустити «{word}» у цій сесії",
+    "fix.ignore_once": "Пропустити це зауваження",
+    "fix.disable_rule": "Вимкнути правило",
+    "hint.en_dash": "коротке тире",
+    "hint.em_dash": "тире",
+    "hint.split": "розділити",
+    "hint.merge": "об'єднати"
   },
   "categories": {
+    "None": "Інше",
     "Spelling": "Орфографія",
     "Grammar": "Граматика",
     "Punctuation": "Пунктуація",
@@ -15,10 +26,166 @@
     "Artifact": "Артефакти набору",
     "Consistency": "Послідовність"
   },
+  "channels": {
+    "spelling": "Орфографія",
+    "grammar": "Граматика та артефакти",
+    "mechanics": "Пунктуація й типографіка",
+    "style": "Стилістика та регістр"
+  },
   "severities": {
     "Error": "Помилка",
     "Warning": "Попередження",
     "Info": "Рекомендація"
+  },
+  "scopes": {
+    "Token": "Токен",
+    "Sentence": "Речення",
+    "Paragraph": "Абзац",
+    "Document": "Документ"
+  },
+  "fixKinds": {
+    "Replace": "Заміна",
+    "Insert": "Вставка",
+    "Delete": "Видалення",
+    "Split": "Розділення",
+    "Merge": "Об'єднання"
+  },
+  "morphology": {
+    "partOfSpeech": {
+      "Unknown": "Невідомо",
+      "Noun": "Іменник",
+      "Verb": "Дієслово",
+      "Adjective": "Прикметник",
+      "Adverb": "Прислівник",
+      "Preposition": "Прийменник",
+      "Conjunction": "Сполучник",
+      "Particle": "Частка",
+      "Interjection": "Вигук",
+      "Numeral": "Числівник",
+      "Pronoun": "Займенник",
+      "NonInflected": "Незмінне",
+      "Onomatopoeia": "Звуконаслідування"
+    },
+    "case": {
+      "None": "—",
+      "Nominative": "Називний",
+      "Genitive": "Родовий",
+      "Dative": "Давальний",
+      "Accusative": "Знахідний",
+      "Instrumental": "Орудний",
+      "Locative": "Місцевий",
+      "Vocative": "Кличний",
+      "Uninflected": "Незмінний",
+      "PluraliaTantum": "Множинний"
+    },
+    "caseShort": {
+      "Nominative": "Н. в.",
+      "Genitive": "Р. в.",
+      "Dative": "Д. в.",
+      "Accusative": "Зн. в.",
+      "Instrumental": "Ор. в.",
+      "Locative": "М. в.",
+      "Vocative": "Кл. в.",
+      "Uninflected": "Нзм.",
+      "PluraliaTantum": "Мн."
+    },
+    "gender": {
+      "None": "—",
+      "Masculine": "Чоловічий",
+      "Feminine": "Жіночий",
+      "Neuter": "Середній"
+    },
+    "number": {
+      "None": "—",
+      "Singular": "Однина",
+      "Plural": "Множина"
+    },
+    "animacy": {
+      "None": "—",
+      "Animate": "Істота",
+      "Inanimate": "Неістота",
+      "Unspecified": "Невизначена"
+    },
+    "aspect": {
+      "None": "—",
+      "Perfective": "Доконаний",
+      "Imperfective": "Недоконаний"
+    },
+    "tense": {
+      "None": "—",
+      "Past": "Минулий",
+      "Present": "Теперішній",
+      "Future": "Майбутній"
+    },
+    "person": {
+      "None": "—",
+      "First": "1-ша особа",
+      "Second": "2-га особа",
+      "Third": "3-тя особа"
+    },
+    "features": {
+      "Abbreviation": "Абревіатура",
+      "Bad": "Ненормативне",
+      "Substandard": "Просторіччя",
+      "Rare": "Рідковживане",
+      "Colloquial": "Розмовне",
+      "Archaic": "Застаріле",
+      "Slang": "Сленг",
+      "Alternative": "Альтернативне",
+      "Vulgar": "Вульгарне",
+      "Obscene": "Нецензурне",
+      "Orthography92": "Правопис 1992",
+      "Orthography19": "Правопис 2019",
+      "Variant": "Варіант"
+    }
+  },
+  "inspector": {
+    "tokenKind": {
+      "Unknown": "Невідомо",
+      "Word": "Слово",
+      "Number": "Число",
+      "Whitespace": "Пробіл",
+      "NewLine": "Перенесення",
+      "Punctuation": "Пунктуація",
+      "Symbol": "Символ",
+      "ProtectedEntity": "Захищений об'єкт"
+    },
+    "entityKind": {
+      "None": "Текст",
+      "Url": "URL",
+      "Email": "Email",
+      "CodeSnippet": "Фрагмент коду",
+      "FilePath": "Шлях файлу",
+      "FileName": "Ім'я файлу",
+      "Mention": "Згадка / Хештег",
+      "Date": "Дата",
+      "Time": "Час",
+      "Currency": "Валюта",
+      "IpAddress": "IP-адреса",
+      "MacAddress": "MAC-адреса",
+      "PhoneNumber": "Телефон",
+      "VersionNumber": "Версія",
+      "Guid": "GUID",
+      "HexColor": "HEX-колір",
+      "MarkdownFormat": "Markdown",
+      "Coordinates": "Координати",
+      "CryptoWallet": "Криптогаманець",
+      "Dimensions": "Розміри"
+    },
+    "tokenTraits": {
+      "AdjacentToPrevious": "Злито з попереднім",
+      "AdjacentToNext": "Злито з наступним",
+      "StartsUpper": "З великої",
+      "AllUpper": "Усі великі",
+      "AllLower": "Усі малі",
+      "MixedCase": "Змішаний регістр",
+      "InvertedCase": "Інвертований регістр",
+      "ContainsCyrillic": "Кирилиця",
+      "ContainsLatin": "Латиниця",
+      "ContainsDigits": "Цифри",
+      "ContainsApostrophe": "Апостроф",
+      "ContainsHyphen": "Дефіс"
+    }
   },
   "rules": {
     "UK_UA_SPELLING_ERROR": {
@@ -27,7 +194,7 @@
     },
     "UK_UA_SPELLING_UNKNOWN_WORD": {
       "title": "Невідоме слово",
-      "description": "Словник не містить слова «{word}». Перевірте написання або додайте слово до винятків."
+      "description": "Словник не містить слова «{word}». Перевірте написання або додайте слово до власного словника."
     },
 
     "UK_UA_SPACING_GLUED_WORDS": {

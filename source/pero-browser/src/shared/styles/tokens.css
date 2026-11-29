@@ -1,0 +1,234 @@
+:root {
+  /* ========================================================================
+     1. PRIMITIVE OKLCH PALETTE (Warm Paper & Graphite Ink)
+     ======================================================================== */
+  --sand-50: oklch(0.98 0.006 75);
+  --sand-100: oklch(0.95 0.012 75);
+  --sand-200: oklch(0.90 0.018 75);
+  --sand-300: oklch(0.83 0.022 75);
+  --sand-500: oklch(0.55 0.020 75);
+  --sand-600: oklch(0.45 0.018 75);
+
+  --espresso-700: oklch(0.28 0.015 65);
+  --espresso-800: oklch(0.20 0.018 65);
+  --espresso-900: oklch(0.16 0.015 65);
+  --espresso-950: oklch(0.12 0.012 65);
+
+  --orange-400: oklch(0.70 0.15 40);
+  --orange-500: oklch(0.60 0.17 40);
+  --orange-600: oklch(0.53 0.15 40);
+  --orange-muted-light: oklch(0.96 0.04 40);
+  --orange-muted-dark: oklch(0.25 0.05 40);
+
+  --sapphire-400: oklch(0.66 0.13 252);
+  --sapphire-500: oklch(0.54 0.14 252);
+  --sapphire-600: oklch(0.47 0.13 252);
+  --sapphire-muted-light: oklch(0.95 0.03 252);
+  --sapphire-muted-dark: oklch(0.24 0.045 252);
+
+  --crimson-400: oklch(0.68 0.18 22);
+  --crimson-500: oklch(0.55 0.19 22);
+
+  --amber-400: oklch(0.78 0.14 75);
+  --amber-500: oklch(0.62 0.15 70);
+
+  --emerald-400: oklch(0.74 0.12 150);
+  --emerald-500: oklch(0.50 0.12 150);
+
+  --plum-400: oklch(0.72 0.13 305);
+  --plum-500: oklch(0.54 0.15 305);
+
+  --white: oklch(1 0 0);
+  --black: oklch(0 0 0);
+
+  /* ========================================================================
+     2. SEMANTIC TOKENS — LIGHT THEME (ARCHIVAL PAPER DEFAULT)
+     ======================================================================== */
+  color-scheme: light;
+
+  --color-bg-canvas: var(--sand-50);
+  --color-bg-surface: var(--white);
+  --color-bg-surface-elevated: var(--white);
+  --color-bg-surface-hover: var(--sand-100);
+  --color-bg-trough: var(--sand-100);
+
+  --color-text-primary: var(--espresso-900);
+  --color-text-secondary: var(--sand-600);
+  --color-text-tertiary: var(--sand-500);
+  --color-text-inverse: var(--white);
+
+  --color-border-subtle: var(--sand-200);
+  --color-border-default: var(--sand-300);
+  --color-border-focus: var(--orange-500);
+
+  --color-accent-primary: var(--orange-500);
+  --color-accent-primary-hover: var(--orange-600);
+  --color-accent-primary-muted: var(--orange-muted-light);
+
+  --color-accent-secondary: var(--sapphire-500);
+  --color-accent-secondary-hover: var(--sapphire-600);
+  --color-accent-secondary-muted: var(--sapphire-muted-light);
+
+  /* Operational Statuses */
+  --color-success-bg: oklch(0.95 0.03 150);
+  --color-success-text: oklch(0.38 0.10 150);
+  --color-warning-bg: oklch(0.95 0.04 75);
+  --color-warning-text: oklch(0.45 0.11 68);
+  --color-error-bg: oklch(0.95 0.035 22);
+  --color-error-text: oklch(0.46 0.15 22);
+
+  /* 4-Channel Linguistic Diagnostics */
+  --color-diag-spelling: var(--crimson-500);
+  --color-diag-spelling-bg: oklch(0.95 0.035 22);
+  --color-diag-spelling-hover: oklch(0.91 0.055 22);
+
+  --color-diag-grammar: var(--amber-500);
+  --color-diag-grammar-bg: oklch(0.95 0.045 75);
+  --color-diag-grammar-hover: oklch(0.91 0.065 75);
+
+  --color-diag-mechanics: var(--sapphire-500);
+  --color-diag-mechanics-bg: oklch(0.95 0.03 252);
+  --color-diag-mechanics-hover: oklch(0.91 0.05 252);
+
+  --color-diag-style: var(--plum-500);
+  --color-diag-style-bg: oklch(0.95 0.03 305);
+  --color-diag-style-hover: oklch(0.91 0.05 305);
+
+  /* ========================================================================
+     3. TYPOGRAPHY PRIMITIVES & MODULAR SCALE (Major Third 1.250)
+     ======================================================================== */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Liberation Mono', 'Courier New', monospace;
+
+  --text-hero: clamp(2.25rem, 4.5vw, 3.25rem);
+  --text-3xl: 2.0rem;
+  --text-2xl: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-lg: 1.125rem;
+  --text-base: 1.0rem;
+  --text-sm: 0.875rem;
+  --text-xs: 0.75rem;
+  --text-2xs: 0.6875rem;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: 800;
+
+  --leading-none: 1.0;
+  --leading-display: 1.1;
+  --leading-tight: 1.2;
+  --leading-snug: 1.25;
+  --leading-ui: 1.35;
+  --leading-micro: 1.4;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.6;
+
+  --tracking-hero: -0.025em;
+  --tracking-tight: -0.02em;
+  --tracking-snug: -0.015em;
+  --tracking-subtle: -0.01em;
+  --tracking-normal: 0em;
+  --tracking-wide: 0.01em;
+  --tracking-caps: 0.05em;
+
+  /* ========================================================================
+     4. SPACING, GEOMETRY, MOTION, SHADOWS & Z-INDEX
+     ======================================================================== */
+  --space-0: 0;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-full: 9999px;
+
+  --shadow-sm: 0 1px 2px 0 color-mix(in oklch, var(--black) 6%, transparent);
+  --shadow-md: 0 4px 10px -2px color-mix(in oklch, var(--black) 10%, transparent);
+  --shadow-lg: 0 12px 24px -6px color-mix(in oklch, var(--black) 14%, transparent);
+
+  --scale-press-active: 0.97;
+  --transition-press-duration: 0.16s;
+  --transition-press-timing: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --z-header: 100;
+  --z-portal: 1000;
+  --z-portal-blocker: 4000;
+  --z-tooltip: 5000;
+  --z-toast: 6000;
+
+  --touch-target-min: 40px;
+
+  /* Visual Focus System (VFS) */
+  --vfs-ring-width: 2px;
+  --vfs-ring-offset: 2px;
+  --vfs-ring-color: var(--color-border-focus);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg-canvas: var(--espresso-950);
+  --color-bg-surface: var(--espresso-900);
+  --color-bg-surface-elevated: var(--espresso-800);
+  --color-bg-surface-hover: oklch(0.24 0.016 65);
+  --color-bg-trough: var(--espresso-950);
+
+  --color-text-primary: var(--sand-50);
+  --color-text-secondary: var(--sand-300);
+  --color-text-tertiary: var(--sand-500);
+  --color-text-inverse: var(--espresso-950);
+
+  --color-border-subtle: var(--espresso-800);
+  --color-border-default: var(--espresso-700);
+  --color-border-focus: var(--orange-400);
+
+  --color-accent-primary: var(--orange-400);
+  --color-accent-primary-hover: var(--orange-500);
+  --color-accent-primary-muted: var(--orange-muted-dark);
+
+  --color-accent-secondary: var(--sapphire-400);
+  --color-accent-secondary-hover: var(--sapphire-500);
+  --color-accent-secondary-muted: var(--sapphire-muted-dark);
+
+  --color-success-bg: oklch(0.21 0.04 150);
+  --color-success-text: oklch(0.76 0.11 150);
+  --color-warning-bg: oklch(0.22 0.045 75);
+  --color-warning-text: oklch(0.82 0.13 75);
+  --color-error-bg: oklch(0.22 0.05 22);
+  --color-error-text: oklch(0.76 0.14 22);
+
+  --color-diag-spelling: var(--crimson-400);
+  --color-diag-spelling-bg: oklch(0.23 0.055 22);
+  --color-diag-spelling-hover: oklch(0.28 0.075 22);
+
+  --color-diag-grammar: var(--amber-400);
+  --color-diag-grammar-bg: oklch(0.23 0.05 75);
+  --color-diag-grammar-hover: oklch(0.28 0.07 75);
+
+  --color-diag-mechanics: var(--sapphire-400);
+  --color-diag-mechanics-bg: oklch(0.23 0.045 252);
+  --color-diag-mechanics-hover: oklch(0.28 0.065 252);
+
+  --color-diag-style: var(--plum-400);
+  --color-diag-style-bg: oklch(0.23 0.045 305);
+  --color-diag-style-hover: oklch(0.28 0.065 305);
+
+  --shadow-sm: 0 1px 2px 0 color-mix(in oklch, var(--black) 28%, transparent);
+  --shadow-md: 0 4px 12px -2px color-mix(in oklch, var(--black) 40%, transparent);
+  --shadow-lg: 0 14px 28px -6px color-mix(in oklch, var(--black) 55%, transparent);
+
+  --vfs-ring-color: var(--sand-50);
+}

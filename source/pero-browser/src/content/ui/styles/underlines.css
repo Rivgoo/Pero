@@ -1,0 +1,96 @@
+.pero-underlines-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483640;
+  overflow: hidden;
+}
+
+.pero-underline-seg {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 3px;
+  transition: background-color 0.14s ease;
+}
+
+.pero-underline-seg[data-channel='spelling'] {
+  --seg-color: var(--pero-diag-spelling);
+  --seg-bg: var(--pero-diag-spelling-bg);
+}
+
+.pero-underline-seg[data-channel='grammar'] {
+  --seg-color: var(--pero-diag-grammar);
+  --seg-bg: var(--pero-diag-grammar-bg);
+}
+
+.pero-underline-seg[data-channel='mechanics'] {
+  --seg-color: var(--pero-diag-mechanics);
+  --seg-bg: var(--pero-diag-mechanics-bg);
+}
+
+.pero-underline-seg[data-channel='style'] {
+  --seg-color: var(--pero-diag-style);
+  --seg-bg: var(--pero-diag-style-bg);
+}
+
+.pero-underline-seg[data-active='true'] {
+  background-color: var(--seg-bg);
+}
+
+.pero-underline-seg[data-whitespace='true'] {
+  background-color: color-mix(in oklch, var(--seg-color) 11%, transparent);
+}
+
+.pero-underline-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+}
+
+.pero-underline-seg[data-variant='solid'] .pero-underline-bar {
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--seg-color);
+  opacity: 0.9;
+}
+
+.pero-underline-seg[data-variant='dotted'] .pero-underline-bar {
+  height: 2px;
+  background-image: radial-gradient(circle, var(--seg-color) 1px, transparent 1.2px);
+  background-size: 5px 2px;
+  background-repeat: repeat-x;
+  opacity: 0.9;
+}
+
+.pero-underline-seg[data-variant='dashed'] .pero-underline-bar {
+  height: 2px;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--seg-color) 0 4px,
+    transparent 4px 7px
+  );
+  opacity: 0.85;
+}
+
+.pero-underline-seg[data-variant='wavy'] .pero-underline-bar {
+  height: 3px;
+  background-color: var(--seg-color);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3' viewBox='0 0 6 3'%3E%3Cpath d='M0 2.2 Q 1.5 0.2, 3 1.5 T 6 1.5' fill='none' stroke='black' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3' viewBox='0 0 6 3'%3E%3Cpath d='M0 2.2 Q 1.5 0.2, 3 1.5 T 6 1.5' fill='none' stroke='black' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-repeat: repeat-x;
+  -webkit-mask-repeat: repeat-x;
+}
+
+.pero-underline-caret {
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 5px solid var(--seg-color);
+}

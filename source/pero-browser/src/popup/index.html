@@ -1,27 +1,13 @@
 <!DOCTYPE html>
 <html lang="uk">
 <head>
-  <meta charset="UTF-8">
-  <link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pero</title>
+  <script src="/theme-init.js"></script>
 </head>
 <body>
-  <main class="popup">
-    <header class="popup__header">
-      <div class="brand">
-        <div class="brand__icon" id="icon-feather"></div>
-        <h1 class="brand__name">Pero</h1>
-      </div>
-      <span class="version" id="appVersion">v0.0.0</span>
-    </header>
-
-    <footer class="popup__footer">
-      <button id="openDashboardBtn" class="btn-primary">
-        <div class="btn-primary__icon" id="icon-dashboard"></div>
-        <span>Відкрити панель інструментів</span>
-      </button>
-    </footer>
-  </main>
-  <script type="module" src="./index.ts"></script>
+  <div id="root"></div>
+  <script type="module" src="./index.tsx"></script>
 </body>
 </html>

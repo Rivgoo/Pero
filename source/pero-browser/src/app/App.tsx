@@ -1,52 +1,91 @@
-import { useState } from 'react';
-import { AppLayout } from './components/layout/AppLayout';
-import { Dashboard } from './views/Dashboard/Dashboard';
-import { DebugView } from './views/Debug/DebugView';
-import { MorphologyView } from './views/Morphology/MorphologyView';
-import { Settings } from './views/Settings/Settings';
-import './styles/theme.css';
-import './styles/tooltip.css';
+import { IconRefresh } from '@tabler/icons-react';
+import { useHashRoute } from '@shared/lib/hooks/useHashRoute';
+import { Button } from '@shared/ui';
+import { useCatalogStore } from './entities/engine/model/catalogStore';
+import { EngineStatusBadge } from './entities/engine/ui/EngineStatusBadge';
+import { DashboardPage } from './pages/dashboard/DashboardPage';
+import { PipelineInspectorPage } from './pages/inspector/PipelineInspectorPage';
+import { MorphologyPage } from './pages/morphology/MorphologyPage';
+import { SettingsPage, type SettingsTabId } from './pages/settings/SettingsPage';
+import type { WorkbenchViewId } from './widgets/WorkbenchShell/Sidebar';
+import { WorkbenchShell } from './widgets/WorkbenchShell/WorkbenchShell';
+
+const VALID_VIEWS = new Set<WorkbenchViewId>(['dashboard', 'inspector', 'morphology', 'settings']);
+const VALID_SETTINGS_TABS = new Set<SettingsTabId>([
+  'general',
+  'rules',
+  'dictionary',
+  'exclusions',
+  'engine'
+]);
+
+const VIEW_TITLES: Readonly<Record<WorkbenchViewId, string>> = {
+  dashboard: 'Панель огляду',
+  inspector: 'Інспектор рушія',
+  morphology: 'Морфологічний довідник',
+  settings: 'Налаштування'
+};
 
 export function App() {
-  const [currentView, setCurrentView] = useState('dashboard');
+  const { view, params, navigate, setSearchParams } = useHashRoute('dashboard');
+  const catalog = useCatalogStore((s) => s.catalog);
+  const status = useCatalogStore((s) => s.status);
+  const isLoading = useCatalogStore((s) => s.isLoading);
+  const refresh = useCatalogStore((s) => s.refresh);
 
-  const renderView = () => {
-    switch (currentView) {
-      case 'dashboard':
-        return <Dashboard onNavigate={setCurrentView} />;
-      case 'debug':
-        return <DebugView />;
-      case 'morphology':
-        return <MorphologyView />;
-      case 'settings':
-        return <Settings />;
-      default:
-        return <div>Невідоме вікно.</div>;
-    }
-  };
+  const normalizedView: WorkbenchViewId =
+    view === 'debug'
+      ? 'inspector'
+      : VALID_VIEWS.has(view as WorkbenchViewId)
+        ? (view as WorkbenchViewId)
+        : 'dashboard';
 
-  const getTitle = () => {
-    switch (currentView) {
-      case 'dashboard':
-        return 'Головна Панель 📊';
-      case 'debug':
-        return 'Debug Engine 🛠️';
-      case 'morphology':
-        return 'Синтаксис та Морфологія 📚';
-      case 'settings':
-        return 'Налаштування ⚙️';
-      default:
-        return 'Pero';
-    }
-  };
+  const rawSettingsTab = params.get('tab') as SettingsTabId | null;
+  const activeSettingsTab: SettingsTabId =
+    rawSettingsTab && VALID_SETTINGS_TABS.has(rawSettingsTab) ? rawSettingsTab : 'general';
+
+  const headerActions = (
+    <>
+      <EngineStatusBadge status={status} engineVersion={catalog?.engineVersion} />
+      {normalizedView === 'dashboard' && (
+        <Button
+          variant="outline"
+          size="sm"
+          isLoading={isLoading}
+          leftSlot={<IconRefresh size={15} />}
+          onClick={() => {
+            void refresh();
+          }}
+        >
+          Оновити
+        </Button>
+      )}
+    </>
+  );
 
   return (
-    <AppLayout
-      currentView={currentView}
-      onViewChange={setCurrentView}
-      title={getTitle()}
+    <WorkbenchShell
+      currentView={normalizedView}
+      onNavigate={(nextView) => navigate(nextView)}
+      title={VIEW_TITLES[normalizedView]}
+      headerActions={headerActions}
     >
-      {renderView()}
-    </AppLayout>
+      {normalizedView === 'dashboard' && (
+        <DashboardPage onNavigate={(nextView) => navigate(nextView)} />
+      )}
+      {normalizedView === 'inspector' && <PipelineInspectorPage />}
+      {normalizedView === 'morphology' && (
+        <MorphologyPage
+          initialQuery={params.get('q') ?? undefined}
+          onQueryChange={(q) => setSearchParams({ q })}
+        />
+      )}
+      {normalizedView === 'settings' && (
+        <SettingsPage
+          activeTab={activeSettingsTab}
+          onTabChange={(tab) => setSearchParams({ tab })}
+        />
+      )}
+    </WorkbenchShell>
   );
 }

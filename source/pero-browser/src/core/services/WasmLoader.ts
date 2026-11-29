@@ -1,8 +1,10 @@
-import { DefaultLanguageCode, StorageKeys } from '../../shared/constants';
-import {
+import { DefaultLanguageCode } from '../../shared/config/constants';
+import type {
   AnalyzeRequest,
   AnalyzeResponse,
   CatalogResponse,
+  EngineLifecycleState,
+  EngineStatusResponse,
   InitializeRequest,
   InitializeResponse,
   InspectRequest,
@@ -11,8 +13,9 @@ import {
   LookupWordResponse,
   UserLexiconRequest,
   UserLexiconResponse
-} from '../../shared/contracts';
+} from '../../shared/contracts/engine.contracts';
 import { DebugLogger } from './DebugLogger';
+import { storageRepository } from './StorageRepository';
 
 interface DotnetEngine {
   readonly InitializeAsync: (optionsJson?: string) => Promise<string>;
@@ -33,10 +36,16 @@ interface DotnetExports {
 }
 
 export class WasmLoader {
-  private static instance: WasmLoader;
+  private static instance: WasmLoader | null = null;
   private dotnetExports: DotnetExports | null = null;
   private initPromise: Promise<InitializeResponse> | null = null;
   private readonly logger: DebugLogger;
+
+  private lifecycleState: EngineLifecycleState = 'cold';
+  private engineVersion: string | undefined;
+  private initializationTimeMs: number | undefined;
+  private appliedLexiconRevision = -1;
+  private lastError: string | undefined;
 
   private constructor() {
     this.logger = DebugLogger.getInstance();
@@ -49,12 +58,25 @@ export class WasmLoader {
     return WasmLoader.instance;
   }
 
+  getStatus(): EngineStatusResponse {
+    return {
+      state: this.lifecycleState,
+      hasOffscreenDocument: true,
+      engineVersion: this.engineVersion,
+      initializationTimeMs: this.initializationTimeMs,
+      appliedLexiconRevision: this.appliedLexiconRevision >= 0 ? this.appliedLexiconRevision : undefined,
+      lastError: this.lastError
+    };
+  }
+
   async initialize(): Promise<InitializeResponse> {
-    if (this.dotnetExports && this.initPromise) {
+    if (this.dotnetExports && this.initPromise && this.lifecycleState === 'ready') {
       return this.initPromise;
     }
 
     if (!this.initPromise) {
+      this.lifecycleState = 'initializing';
+      this.lastError = undefined;
       this.initPromise = this.loadAndInitializeEngine();
     }
 
@@ -62,17 +84,52 @@ export class WasmLoader {
   }
 
   setDebugLogging(enabled: boolean): void {
+    this.logger.setEnabled(enabled);
     if (!this.dotnetExports) return;
     this.dotnetExports.Pero.WasmHost.Engine.SetDebugLogging(enabled);
+  }
+
+  syncUserLexiconRevision(revision: number, words: ReadonlyArray<string>): UserLexiconResponse | null {
+    if (!this.dotnetExports || this.lifecycleState !== 'ready') {
+      return null;
+    }
+    if (revision <= this.appliedLexiconRevision) {
+      return null;
+    }
+
+    const response = this.updateUserLexicon({
+      requestId: `rev-${revision}`,
+      languageCode: DefaultLanguageCode,
+      words,
+      operation: 'ReplaceAll'
+    });
+
+    if (response.isSuccess) {
+      this.appliedLexiconRevision = revision;
+    }
+    return response;
   }
 
   analyze(request: AnalyzeRequest): AnalyzeResponse {
     const engine = this.requireEngine();
     const startMs = performance.now();
-    const shouldLog = Boolean(request.debug) || this.logger.getIsEnabled();
+    const shouldLog = this.logger.getIsEnabled();
+
+    const cleanDto: AnalyzeRequest = {
+      requestId: request.requestId,
+      text: request.text,
+      languageCode: request.languageCode,
+      disabledRules: request.disabledRules,
+      disabledCategories: request.disabledCategories,
+      severityOverrides: request.severityOverrides,
+      sessionIgnoredWords: request.sessionIgnoredWords,
+      languageOptions: request.languageOptions,
+      maxSuggestionsPerDiagnostic: request.maxSuggestionsPerDiagnostic,
+      includeTelemetry: request.includeTelemetry
+    };
 
     try {
-      const jsonIn = JSON.stringify(request);
+      const jsonIn = JSON.stringify(cleanDto);
       if (shouldLog) {
         this.logger.logRequest('Analyze', jsonIn);
       }
@@ -85,7 +142,7 @@ export class WasmLoader {
       }
 
       return JSON.parse(jsonOut) as AnalyzeResponse;
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Pero: Analyze execution failed', error);
       return {
         requestId: request.requestId,
@@ -93,7 +150,7 @@ export class WasmLoader {
         diagnostics: [],
         error: {
           code: 'Wasm.AnalyzeFailed',
-          description: (error as Error).message,
+          description: error instanceof Error ? error.message : String(error),
           errorType: 'Failure'
         }
       };
@@ -119,7 +176,7 @@ export class WasmLoader {
       }
 
       return JSON.parse(jsonOut) as InspectResponse;
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Pero: Inspect execution failed', error);
       return {
         requestId: request.requestId,
@@ -128,7 +185,7 @@ export class WasmLoader {
         sourceMapIsIdentity: true,
         error: {
           code: 'Wasm.InspectFailed',
-          description: (error as Error).message,
+          description: error instanceof Error ? error.message : String(error),
           errorType: 'Failure'
         }
       };
@@ -154,7 +211,7 @@ export class WasmLoader {
       }
 
       return JSON.parse(jsonOut) as LookupWordResponse;
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Pero: LookupWord execution failed', error);
       return {
         requestId: request.requestId,
@@ -167,7 +224,7 @@ export class WasmLoader {
         paradigms: [],
         error: {
           code: 'Wasm.LookupFailed',
-          description: (error as Error).message,
+          description: error instanceof Error ? error.message : String(error),
           errorType: 'Failure'
         }
       };
@@ -188,7 +245,7 @@ export class WasmLoader {
       }
 
       return JSON.parse(jsonOut) as CatalogResponse;
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Pero: GetCatalog execution failed', error);
       return {
         isSuccess: false,
@@ -197,17 +254,27 @@ export class WasmLoader {
         languages: [],
         error: {
           code: 'Wasm.CatalogFailed',
-          description: (error as Error).message,
+          description: error instanceof Error ? error.message : String(error),
           errorType: 'Failure'
         }
       };
     }
   }
 
-  updateUserLexicon(request: UserLexiconRequest): UserLexiconResponse {
+  updateUserLexicon(request: UserLexiconRequest, revision?: number): UserLexiconResponse {
     const engine = this.requireEngine();
     const startMs = performance.now();
     const shouldLog = this.logger.getIsEnabled();
+
+    if (revision !== undefined && revision <= this.appliedLexiconRevision) {
+      return {
+        requestId: request.requestId,
+        isSuccess: true,
+        languageCode: request.languageCode || DefaultLanguageCode,
+        wordCount: request.words.length,
+        words: request.words
+      };
+    }
 
     try {
       const jsonIn = JSON.stringify(request);
@@ -222,8 +289,12 @@ export class WasmLoader {
         this.logger.logResponse('UpdateUserLexicon', jsonOut, endMs - startMs);
       }
 
-      return JSON.parse(jsonOut) as UserLexiconResponse;
-    } catch (error) {
+      const parsed = JSON.parse(jsonOut) as UserLexiconResponse;
+      if (parsed.isSuccess && revision !== undefined) {
+        this.appliedLexiconRevision = revision;
+      }
+      return parsed;
+    } catch (error: unknown) {
       console.error('Pero: UpdateUserLexicon execution failed', error);
       return {
         requestId: request.requestId,
@@ -233,7 +304,7 @@ export class WasmLoader {
         words: [],
         error: {
           code: 'Wasm.UpdateUserLexiconFailed',
-          description: (error as Error).message,
+          description: error instanceof Error ? error.message : String(error),
           errorType: 'Failure'
         }
       };
@@ -250,10 +321,18 @@ export class WasmLoader {
   private async loadAndInitializeEngine(): Promise<InitializeResponse> {
     try {
       const dotnetUrl = chrome.runtime.getURL('wasm/dotnet.js');
-      // @ts-ignore
-      const { dotnet } = await import(/* @vite-ignore */ dotnetUrl);
+      const dotnetModule = (await import(/* @vite-ignore */ dotnetUrl)) as {
+        readonly dotnet: {
+          readonly withDiagnosticTracing: (enabled: boolean) => {
+            readonly create: () => Promise<{
+              readonly getAssemblyExports: (name: string) => Promise<unknown>;
+              readonly getConfig: () => { readonly mainAssemblyName: string };
+            }>;
+          };
+        };
+      };
 
-      const { getAssemblyExports, getConfig } = await dotnet
+      const { getAssemblyExports, getConfig } = await dotnetModule.dotnet
         .withDiagnosticTracing(false)
         .create();
 
@@ -261,37 +340,39 @@ export class WasmLoader {
       const exports = (await getAssemblyExports(config.mainAssemblyName)) as DotnetExports;
       this.dotnetExports = exports;
 
-      const initOptions = await this.readPersistedInitOptions();
-      const initJsonOut = await exports.Pero.WasmHost.Engine.InitializeAsync(JSON.stringify(initOptions));
+      const snapshot = await storageRepository.readSnapshot();
+      const initOptions: InitializeRequest = {
+        enableDebugLogging: snapshot.preferences.debugMode,
+        userLexiconWords: snapshot.userLexicon.words
+      };
+
+      this.logger.setEnabled(snapshot.preferences.debugMode);
+
+      const initJsonOut = await exports.Pero.WasmHost.Engine.InitializeAsync(
+        JSON.stringify(initOptions)
+      );
       const parsed = JSON.parse(initJsonOut) as InitializeResponse;
 
       if (!parsed.isSuccess) {
+        this.lifecycleState = 'error';
+        this.lastError = parsed.error?.description ?? 'Engine initialization returned failure.';
         this.initPromise = null;
+        return parsed;
       }
 
+      this.lifecycleState = 'ready';
+      this.engineVersion = parsed.engineVersion;
+      this.initializationTimeMs = parsed.initializationTimeMs;
+      this.appliedLexiconRevision = snapshot.userLexicon.revision;
+
       return parsed;
-    } catch (error) {
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.lifecycleState = 'error';
+      this.lastError = message;
       this.initPromise = null;
       this.dotnetExports = null;
-      throw new Error(`Pero: WASM Load Failed - ${(error as Error).message}`);
+      throw new Error(`Pero: WASM Load Failed - ${message}`);
     }
-  }
-
-  private async readPersistedInitOptions(): Promise<InitializeRequest> {
-    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
-      return { enableDebugLogging: false, userLexiconWords: [] };
-    }
-
-    const stored = await chrome.storage.local.get([StorageKeys.DebugMode, StorageKeys.UserLexicon]);
-    const debugEnabled = Boolean(stored[StorageKeys.DebugMode]);
-    const rawWords = stored[StorageKeys.UserLexicon];
-    const words = Array.isArray(rawWords)
-      ? rawWords.filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
-      : [];
-
-    return {
-      enableDebugLogging: debugEnabled,
-      userLexiconWords: words
-    };
   }
 }

@@ -1,0 +1,133 @@
+.container {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  z-index: var(--z-toast);
+  pointer-events: none;
+  width: 100%;
+  max-width: 400px;
+  padding: var(--space-4);
+  bottom: 0;
+  right: 0;
+}
+
+.toast {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--color-bg-surface-elevated);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  overflow: hidden;
+  animation: toastSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.toast::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+}
+
+.toast[data-variant='success']::before {
+  background-color: var(--color-success-text);
+}
+
+.toast[data-variant='error']::before {
+  background-color: var(--color-error-text);
+}
+
+.toast[data-variant='warning']::before {
+  background-color: var(--color-warning-text);
+}
+
+.toast[data-variant='info']::before {
+  background-color: var(--color-accent-primary);
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.icon[data-variant='success'] {
+  color: var(--color-success-text);
+}
+
+.icon[data-variant='error'] {
+  color: var(--color-error-text);
+}
+
+.icon[data-variant='warning'] {
+  color: var(--color-warning-text);
+}
+
+.icon[data-variant='info'] {
+  color: var(--color-accent-primary);
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.message {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-ui);
+  color: var(--color-text-primary);
+  word-break: break-word;
+}
+
+.description {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  line-height: var(--leading-normal);
+  word-break: break-word;
+}
+
+.actionBtn {
+  margin-top: var(--space-2);
+  align-self: flex-start;
+}
+
+.closeBtn {
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+}
+
+.toastExit {
+  animation: toastFadeOut 0.18s ease-in forwards;
+}
+
+@keyframes toastSlideIn {
+  from {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes toastFadeOut {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.95);
+    opacity: 0;
+  }
+}

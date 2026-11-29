@@ -1,0 +1,110 @@
+.container {
+  display: flex;
+  align-items: center;
+  background-color: var(--color-bg-trough);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 3px;
+  gap: 3px;
+  width: 100%;
+  user-select: none;
+}
+
+.container[data-full-width='false'] {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.container[data-size='sm'] {
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.container[data-size='sm'] .segment {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.segment {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.container[data-full-width='false'] .segment {
+  flex: 0 0 auto;
+}
+
+.iconSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.segment:hover:not([data-active='true']):not(:disabled) {
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-surface-hover);
+}
+
+.segment[data-active='true'] {
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: var(--shadow-sm);
+  border-color: var(--color-border-default);
+}
+
+.segment[data-active='true'][data-variant='accent'] {
+  background-color: var(--color-accent-primary-muted);
+  color: var(--color-accent-primary);
+  border-color: color-mix(in oklch, var(--color-accent-primary) 35%, transparent);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  background-color: color-mix(in oklch, currentColor 12%, transparent);
+}
+
+.segment:focus-visible {
+  outline: var(--vfs-ring-width) solid var(--vfs-ring-color);
+  outline-offset: -2px;
+}
+
+.segment:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

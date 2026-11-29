@@ -1,0 +1,98 @@
+.sliderRoot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  user-select: none;
+  touch-action: none;
+  width: 100%;
+  height: 36px;
+}
+
+.sliderRoot[data-disabled='true'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.track {
+  position: relative;
+  background-color: var(--color-border-subtle);
+  border-radius: var(--radius-full);
+  height: 6px;
+  width: 100%;
+  cursor: pointer;
+}
+
+.range {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background-color: var(--color-accent-primary);
+  pointer-events: none;
+}
+
+.thumb {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-surface);
+  border: 2px solid var(--color-accent-primary);
+  box-shadow: var(--shadow-sm);
+  cursor: grab;
+  transform: translate(-50%, -50%);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.thumb:hover {
+  transform: translate(-50%, -50%) scale(1.12);
+  box-shadow: 0 0 0 4px var(--color-accent-primary-muted);
+}
+
+.thumb[data-dragging='true'] {
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(0.95);
+  box-shadow: 0 0 0 6px var(--color-accent-primary-muted);
+}
+
+.thumb:focus-visible {
+  outline: var(--vfs-ring-width) solid var(--vfs-ring-color);
+  outline-offset: var(--vfs-ring-offset);
+}
+
+.fieldContainer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+}
+
+.fieldHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.fieldLabel {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.fieldDescription {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.fieldValue {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-accent-primary);
+}

@@ -1,0 +1,78 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 0.15rem 0.55rem;
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-wide);
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.badge[data-uppercase='true'] {
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.badge[data-variant='default'] {
+  background-color: var(--color-bg-surface-hover);
+  color: var(--color-text-secondary);
+}
+
+.badge[data-variant='success'] {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.badge[data-variant='warning'] {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.badge[data-variant='error'] {
+  background-color: var(--color-error-bg);
+  color: var(--color-error-text);
+}
+
+.badge[data-variant='accent'] {
+  background-color: var(--color-accent-primary-muted);
+  color: var(--color-accent-primary);
+}
+
+.badge[data-variant='secondary'] {
+  background-color: var(--color-accent-secondary-muted);
+  color: var(--color-accent-secondary);
+}
+
+.badge[data-variant='spelling'] {
+  background-color: var(--color-diag-spelling-bg);
+  color: var(--color-diag-spelling);
+}
+
+.badge[data-variant='grammar'] {
+  background-color: var(--color-diag-grammar-bg);
+  color: var(--color-diag-grammar);
+}
+
+.badge[data-variant='mechanics'] {
+  background-color: var(--color-diag-mechanics-bg);
+  color: var(--color-diag-mechanics);
+}
+
+.badge[data-variant='style'] {
+  background-color: var(--color-diag-style-bg);
+  color: var(--color-diag-style);
+}
+
+.iconSlot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}

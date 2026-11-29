@@ -1,58 +1,59 @@
-import { DefaultLanguageCode, StorageKeys } from '../shared/constants';
-import { WasmLoader } from '../core/services/WasmLoader';
+import { StorageKeys } from '../shared/config/constants';
 import {
-  BaseMessage,
   isOffscreenMessage,
-  MessageResponse,
-  MessageTypes
-} from '../shared/messages';
+  isPingMessage,
+  MessageTypes,
+  type MessageResponse,
+  type OffscreenWorkerMessage
+} from '../shared/contracts/messages.contracts';
+import {
+  sanitizePreferences,
+  sanitizeUserLexicon,
+  storageRepository
+} from '../core/services/StorageRepository';
+import { WasmLoader } from '../core/services/WasmLoader';
+import { RequestScheduler } from './RequestScheduler';
 
 const wasmLoader = WasmLoader.getInstance();
+const scheduler = new RequestScheduler();
 
-wasmLoader.initialize().catch(console.error);
+wasmLoader.initialize().catch((error: unknown) => {
+  console.error('Pero Offscreen: Pre-warm initialization failed:', error);
+});
 
-if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-
-    if (changes[StorageKeys.DebugMode]) {
-      wasmLoader.setDebugLogging(Boolean(changes[StorageKeys.DebugMode].newValue));
-    }
-
-    if (changes[StorageKeys.UserLexicon]) {
-      const nextRaw = changes[StorageKeys.UserLexicon].newValue;
-      const words = Array.isArray(nextRaw)
-        ? nextRaw.filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
-        : [];
-
-      wasmLoader.initialize().then((initRes) => {
-        if (!initRes.isSuccess) return;
-
-        wasmLoader.updateUserLexicon({
-          requestId: 'storage-sync',
-          languageCode: DefaultLanguageCode,
-          words,
-          operation: 'ReplaceAll'
-        });
-      }).catch(console.error);
-    }
-  });
-}
-
-chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-  if (typeof message !== 'object' || message === null || !('type' in message)) {
-    return false;
+storageRepository.subscribe((changes) => {
+  const prefChange = changes[StorageKeys.Preferences];
+  if (prefChange?.newValue !== undefined) {
+    const nextPrefs = sanitizePreferences(prefChange.newValue);
+    wasmLoader.setDebugLogging(nextPrefs.debugMode);
   }
 
-  const typedMessage = message as BaseMessage;
+  const lexiconChange = changes[StorageKeys.UserLexicon];
+  if (lexiconChange?.newValue !== undefined) {
+    const nextLexicon = sanitizeUserLexicon(lexiconChange.newValue);
+    wasmLoader
+      .initialize()
+      .then((initRes) => {
+        if (!initRes.isSuccess) return;
+        wasmLoader.syncUserLexiconRevision(nextLexicon.revision, nextLexicon.words);
+      })
+      .catch((error: unknown) => {
+        console.error('Pero Offscreen: Lexicon sync failed:', error);
+      });
+  }
+});
 
-  if (typedMessage.type === MessageTypes.Ping) {
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  if (isPingMessage(message)) {
     sendResponse({ success: true } as MessageResponse<void>);
     return false;
   }
 
   if (isOffscreenMessage(message)) {
-    handleOffscreenMessage(message, sendResponse);
+    if (message.type === MessageTypes.EngineAnalyze) {
+      scheduler.register(message.payload.sessionKey, message.payload.sequence);
+    }
+    void handleOffscreenMessage(message, sendResponse);
     return true;
   }
 
@@ -60,10 +61,15 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 });
 
 async function handleOffscreenMessage(
-  message: ReturnType<typeof isOffscreenMessage> extends (m: unknown) => m is infer U ? U : never,
+  message: OffscreenWorkerMessage,
   sendResponse: (response: MessageResponse<unknown>) => void
 ): Promise<void> {
   try {
+    if (message.type === MessageTypes.EngineGetStatus) {
+      sendResponse({ success: true, data: wasmLoader.getStatus() });
+      return;
+    }
+
     const initRes = await wasmLoader.initialize();
     if (!initRes.isSuccess) {
       sendResponse({
@@ -74,26 +80,46 @@ async function handleOffscreenMessage(
     }
 
     switch (message.type) {
-      case MessageTypes.OffscreenAnalyze:
+      case MessageTypes.EngineAnalyze: {
+        if (scheduler.isSuperseded(message.payload.sessionKey, message.payload.sequence)) {
+          sendResponse({
+            success: true,
+            data: {
+              requestId: message.payload.requestId,
+              isSuccess: true,
+              diagnostics: [],
+              superseded: true
+            }
+          });
+          return;
+        }
         sendResponse({ success: true, data: wasmLoader.analyze(message.payload) });
         break;
-      case MessageTypes.OffscreenInspect:
+      }
+
+      case MessageTypes.EngineInspect:
         sendResponse({ success: true, data: wasmLoader.inspect(message.payload) });
         break;
-      case MessageTypes.OffscreenLookupWord:
+
+      case MessageTypes.EngineLookupWord:
         sendResponse({ success: true, data: wasmLoader.lookupWord(message.payload) });
         break;
-      case MessageTypes.OffscreenGetCatalog:
+
+      case MessageTypes.EngineGetCatalog:
         sendResponse({ success: true, data: wasmLoader.getCatalog() });
         break;
-      case MessageTypes.OffscreenUpdateUserLexicon:
-        sendResponse({ success: true, data: wasmLoader.updateUserLexicon(message.payload) });
+
+      case MessageTypes.EngineUpdateUserLexicon:
+        sendResponse({
+          success: true,
+          data: wasmLoader.updateUserLexicon(message.payload, message.payload.revision)
+        });
         break;
     }
-  } catch (error) {
+  } catch (error: unknown) {
     sendResponse({
       success: false,
-      error: (error as Error).message
+      error: error instanceof Error ? error.message : String(error)
     });
   }
 }

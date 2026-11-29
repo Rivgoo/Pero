@@ -1,7 +1,8 @@
-import { StorageKeys } from '../../shared/constants';
+import { StorageKeys } from '../../shared/config/constants';
+import { sanitizePreferences, storageRepository } from './StorageRepository';
 
 export class DebugLogger {
-  private static instance: DebugLogger;
+  private static instance: DebugLogger | null = null;
   private isEnabled = false;
 
   private constructor() {
@@ -20,6 +21,10 @@ export class DebugLogger {
     return this.isEnabled;
   }
 
+  setEnabled(enabled: boolean): void {
+    this.isEnabled = enabled;
+  }
+
   logRequest(operation: string, json: string): void {
     if (!this.isEnabled) return;
     this.printGroup(`⬆️ Pero [${operation}]: To .NET`, json);
@@ -27,34 +32,32 @@ export class DebugLogger {
 
   logResponse(operation: string, json: string, durationMs: number): void {
     if (!this.isEnabled) return;
-    this.printGroup(`⬇️ Pero [${operation}]: From .NET (${durationMs.toFixed(2)}ms)`, json);
+    this.printGroup(`⬇️ Pero [${operation}]: From .NET (${durationMs.toFixed(2)} ms)`, json);
   }
 
   private initializeState(): void {
-    if (!this.hasStorageApi()) return;
-
-    chrome.storage.local.get(StorageKeys.DebugMode, (result) => {
-      this.isEnabled = Boolean(result[StorageKeys.DebugMode]);
-    });
+    storageRepository
+      .getPreferences()
+      .then((prefs) => {
+        this.isEnabled = prefs.debugMode;
+      })
+      .catch((error: unknown) => {
+        console.warn('Pero: Failed to read debug logging preference:', error);
+      });
   }
 
   private watchStorage(): void {
-    if (!this.hasStorageApi()) return;
-
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && changes[StorageKeys.DebugMode]) {
-        this.isEnabled = Boolean(changes[StorageKeys.DebugMode].newValue);
+    storageRepository.subscribe((changes) => {
+      const prefChange = changes[StorageKeys.Preferences];
+      if (prefChange?.newValue !== undefined) {
+        this.isEnabled = sanitizePreferences(prefChange.newValue).debugMode;
       }
     });
   }
 
-  private hasStorageApi(): boolean {
-    return typeof chrome !== 'undefined' && Boolean(chrome.storage?.local);
-  }
-
   private printGroup(title: string, json: string): void {
     try {
-      const parsed = JSON.parse(json) as unknown;
+      const parsed: unknown = JSON.parse(json);
       console.groupCollapsed(title);
       console.log(parsed);
       console.log('Raw:', json);
