@@ -1,142 +1,114 @@
-﻿using Pero.Abstractions.Contracts;
-using Pero.Abstractions.Models;
-using Pero.Kernel.Rules;
+using System.Collections.Frozen;
+using Pero.Core.Diagnostics;
+using Pero.Core.Document;
+using Pero.Core.Pipeline;
+using Pero.Engine.Analysis;
+using Pero.Languages.Uk_UA.Components.Lexing;
 
 namespace Pero.Languages.Uk_UA.Rules.Typography;
 
-public class CaseAndCapitalizationAnalyzer : BaseAnalyzer
+/// <summary>
+/// Validates inverted case, mixed internal case, and sentence-start capitalization using
+/// precomputed <see cref="TokenTraits"/>, Ukrainian culture rules, and externalized brand exceptions.
+/// </summary>
+public sealed class CaseAndCapitalizationAnalyzer : BaseSentenceAnalyzer
 {
-	public override string Name => "CaseAndCapitalization";
+    private readonly FrozenSet<string> _brandExceptions;
 
-	private const string SentenceStartId = "UK_UA_CASE_SENTENCE_START";
-	private const string MixedCaseId = "UK_UA_CASE_MIXED";
-	private const string InvertedCapsId = "UK_UA_CASE_INVERTED";
+    public CaseAndCapitalizationAnalyzer(FrozenSet<string> brandExceptions)
+    {
+        ArgumentNullException.ThrowIfNull(brandExceptions);
+        _brandExceptions = brandExceptions;
+    }
 
-	public override IReadOnlyCollection<RuleDefinition> SupportedRules { get; } = new List<RuleDefinition>
-	{
-		new(SentenceStartId, IssueCategory.Style, IssueSeverity.Warning),
-		new(MixedCaseId, IssueCategory.Style, IssueSeverity.Warning),
-		new(InvertedCapsId, IssueCategory.Style, IssueSeverity.Warning)
-	};
+    public override string Name => "CaseAndCapitalization";
 
-	protected override IEnumerable<TextIssue> Execute(Sentence sentence)
-	{
-		bool isFirstWordFound = false;
+    public override IReadOnlyCollection<RuleDescriptor> SupportedRules { get; } =
+    [
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.CaseSentenceStartId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.CaseMixedId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.CaseInvertedId)
+    ];
 
-		foreach (var token in sentence.Tokens)
-		{
-			if (token.Type != TokenType.Word) continue;
+    protected override void Execute(Sentence sentence, IAnalysisContext context, IDiagnosticCollector collector)
+    {
+        bool isFirstWordFound = false;
+        bool startsWithDirectContinuation = StartsWithContinuationCue(sentence, context.Document);
 
-			bool isFirstWord = !isFirstWordFound;
-			isFirstWordFound = true;
+        foreach (Token token in sentence.Tokens)
+        {
+            if (token.Kind != TokenKind.Word)
+                continue;
 
-			string text = token.Text;
-			if (text.Length == 0) continue;
+            bool isFirstWord = !isFirstWordFound;
+            isFirstWordFound = true;
 
-			// 1. Inverted Case: "пРИВІТ" -> "Привіт"
-			if (IsInvertedCase(text))
-			{
-				string suggestion = ToCapitalized(text);
-				yield return CreateIssue(token, InvertedCapsId, suggestion);
-				continue;
-			}
+            if (token.Text.Length == 0)
+                continue;
 
-			// 2. Mixed Case: "ПрИвІт" -> "Привіт" / "привіт"
-			if (IsMixedCase(text))
-			{
-				string lower = token.NormalizedText;
-				string capitalized = ToCapitalized(text);
-				string suggestion = isFirstWord ? capitalized : lower;
+            bool isKnownException = _brandExceptions.Contains(token.Text);
 
-				yield return CreateIssue(token, MixedCaseId, suggestion);
-				continue;
-			}
+            if (!isKnownException && token.HasTrait(TokenTraits.InvertedCase))
+            {
+                ReportReplacement(collector, token, UkrainianRuleCatalog.CaseInvertedId, ToCapitalized(token.Text));
+                continue;
+            }
 
-			// 3. Sentence Start: "привіт" -> "Привіт"
-			if (isFirstWord && IsAllLower(text))
-			{
-				// Exception for known lowercase brands could be added here if needed (e.g. iPhone)
-				// For now, standard grammar dictates capitalization.
-				string suggestion = ToCapitalized(text);
-				yield return CreateIssue(token, SentenceStartId, suggestion);
-			}
-		}
-	}
+            if (!isKnownException && token.HasTrait(TokenTraits.MixedCase))
+            {
+                string suggestion = isFirstWord ? ToCapitalized(token.Text) : token.NormalizedText;
+                ReportReplacement(collector, token, UkrainianRuleCatalog.CaseMixedId, suggestion);
+                continue;
+            }
 
-	private static bool IsInvertedCase(string text)
-	{
-		// Requires at least 2 chars to detect inversion (e.g. "тВ")
-		if (text.Length < 2) return false;
+            if (isFirstWord &&
+                !isKnownException &&
+                !startsWithDirectContinuation &&
+                token.HasTrait(TokenTraits.AllLower))
+            {
+                ReportReplacement(collector, token, UkrainianRuleCatalog.CaseSentenceStartId, ToCapitalized(token.Text));
+            }
+        }
+    }
 
-		// First char is lower
-		if (!char.IsLower(text[0])) return false;
+    private static bool StartsWithContinuationCue(Sentence sentence, AnalyzedDocument document)
+    {
+        foreach (Token token in sentence.Tokens)
+        {
+            if (token.IsWhitespaceOrNewLine)
+                continue;
 
-		// All subsequent letters are upper
-		for (int i = 1; i < text.Length; i++)
-		{
-			if (!char.IsUpper(text[i])) return false;
-		}
+            if (token.Text is "—" or "–" or "..." or "…")
+                return true;
 
-		return true;
-	}
+            break;
+        }
 
-	private static bool IsMixedCase(string text)
-	{
-		if (text.Length < 2) return false;
+        int prevSentenceIdx = sentence.SentenceIndex - 1;
+        if (prevSentenceIdx < 0 || prevSentenceIdx >= document.Sentences.Count)
+            return false;
 
-		bool hasUpper = false;
-		bool hasLower = false;
-		bool firstIsUpper = char.IsUpper(text[0]);
+        Sentence prevSentence = document.Sentences[prevSentenceIdx];
+        if (prevSentence.ParagraphIndex != sentence.ParagraphIndex)
+            return false;
 
-		// Check internal characters (skip first)
-		for (int i = 1; i < text.Length; i++)
-		{
-			if (char.IsUpper(text[i])) hasUpper = true;
-			else if (char.IsLower(text[i])) hasLower = true;
-		}
+        for (int i = prevSentence.Tokens.Count - 1; i >= 0; i--)
+        {
+            Token tail = prevSentence.Tokens[i];
+            if (!tail.IsSignificant)
+                continue;
 
-		// Valid patterns:
-		// 1. All Lower (hasLower=true, hasUpper=false, firstIsUpper=false) -> OK
-		// 2. All Upper (hasLower=false, hasUpper=true, firstIsUpper=true) -> OK
-		// 3. Capitalized (hasLower=true, hasUpper=false, firstIsUpper=true) -> OK
+            return tail.Text is "..." or "…" or ":" or "—";
+        }
 
-		// Invalid:
-		// - Lower then Upper inside (camelCase) -> "Mixed"
-		// - Upper then Lower inside (unusual unless CamelCase) -> "Mixed"
+        return false;
+    }
 
-		if (firstIsUpper)
-		{
-			// Example: "BiG", "HeLlo" -> Mixed
-			// If we have mixed case internally, it's weird.
-			// "McDonalds" is an exception, but rare in UA.
-			return hasUpper && hasLower;
-		}
-		else
-		{
-			// Example: "iPhone" -> technically mixed, but valid brand.
-			// Example: "hELLO" -> Inverted (handled separately).
-			// Example: "hEllo" -> Mixed.
-			return hasUpper;
-		}
-	}
-
-	private static bool IsAllLower(string text)
-	{
-		foreach (char c in text)
-		{
-			if (char.IsLetter(c) && char.IsUpper(c)) return false;
-		}
-		return true;
-	}
-
-	private static string ToCapitalized(string text)
-	{
-		// Convert whole string to lower first to fix "пРИВІТ" -> "привіт" -> "Привіт"
-		var lower = text.ToLowerInvariant();
-		if (lower.Length > 0)
-		{
-			return char.ToUpperInvariant(lower[0]) + lower.Substring(1);
-		}
-		return lower;
-	}
+    private static string ToCapitalized(string text)
+    {
+        string lower = text.ToLower(UkrainianLexer.UkCulture);
+        return lower.Length == 0
+            ? lower
+            : char.ToUpper(lower[0], UkrainianLexer.UkCulture) + lower[1..];
+    }
 }

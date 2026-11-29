@@ -1,18 +1,16 @@
-﻿namespace Pero.Tools.Compiler.Contracts;
+using Pero.Core.Common.Results;
+
+namespace Pero.Tools.Compiler.Contracts;
 
 /// <summary>
-/// Defines how raw dictionary tags are parsed and serialized.
-/// Plugs into the dictionary compiler to support language-specific morphology models.
+/// Defines how language-specific textual morphology tags are parsed, deduplicated, and serialized
+/// into a compact binary blob embedded inside compiled <c>.perodic</c> dictionaries.
 /// </summary>
 public interface IMorphologyCompilerPlugin
 {
-	/// <summary>
-	/// Parses a string tag (e.g., "noun:v_naz:m") and returns a unique ID.
-	/// </summary>
-	ushort GetOrAddTagId(string tagString);
+    int TagCount { get; }
 
-	/// <summary>
-	/// Serializes all registered tags into a binary blob for the dictionary header.
-	/// </summary>
-	byte[] SerializeTags();
+    Result<ushort> GetOrAddTagId(string tagString);
+
+    Result<byte[]> SerializeTags();
 }

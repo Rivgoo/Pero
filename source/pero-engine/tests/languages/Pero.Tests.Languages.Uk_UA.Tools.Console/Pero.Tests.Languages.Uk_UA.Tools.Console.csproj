@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Pero.Core\Pero.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Pero.Formats\Pero.Formats.csproj" />
+    <ProjectReference Include="..\..\..\src\Pero.Engine\Pero.Engine.csproj" />
+    <ProjectReference Include="..\..\..\src\Pero.Tools.Compiler\Pero.Tools.Compiler.csproj" />
+    <ProjectReference Include="..\..\..\src\languages\Pero.Languages.Uk_UA\Pero.Languages.Uk_UA.csproj" />
+    <ProjectReference Include="..\..\..\src\languages\Pero.Languages.Uk_UA.Tools.Console\Pero.Languages.Uk_UA.Tools.Console.csproj" />
+    <ProjectReference Include="..\..\Pero.Testing.Shared\Pero.Testing.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

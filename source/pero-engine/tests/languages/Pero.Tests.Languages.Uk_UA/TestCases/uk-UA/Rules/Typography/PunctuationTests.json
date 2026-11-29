@@ -1,0 +1,130 @@
+{
+  "description": "Golden suite covering all 13 PunctuationAnalyzer rules including Defect 05 runs, Defect 09 apostrophe safety, EC-04 U+201C, and asymmetric em-dashes.",
+  "cases": [
+    {
+      "name": "POS: Space before comma",
+      "text": "Я йду додому , а ти?",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_SPACE_BEFORE", "category": "Punctuation", "severity": "Warning", "original": "додому ,", "start": 6, "length": 8, "fixes": [{ "kind": "Replace", "replacementText": "додому," }], "expectedTextAfterTopFix": "Я йду додому, а ти?" }
+      ]
+    },
+    {
+      "name": "POS: Missing space after comma",
+      "text": "Привіт,світ!",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_MISSING_SPACE_AFTER", "category": "Punctuation", "severity": "Warning", "original": ",світ", "start": 6, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": ", світ" }], "expectedTextAfterTopFix": "Привіт, світ!" }
+      ]
+    },
+    {
+      "name": "POS: Double comma",
+      "text": "Слово,, інше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_DOUBLE", "category": "Punctuation", "severity": "Warning", "original": ",,", "start": 5, "length": 2, "fixes": [{ "kind": "Replace", "replacementText": "," }], "expectedTextAfterTopFix": "Слово, інше." }
+      ]
+    },
+    {
+      "name": "POS: Defect 05 excessive exclamation marks (Info severity)",
+      "text": "Привіт!!!",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_EXCESSIVE_EXCLAMATION", "category": "Style", "severity": "Info", "original": "!!!", "start": 6, "length": 3, "fixes": [{ "kind": "Replace", "replacementText": "!" }], "expectedTextAfterTopFix": "Привіт!" }
+      ]
+    },
+    {
+      "name": "POS: Defect 05 excessive question marks (Info severity)",
+      "text": "Що???",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_EXCESSIVE_QUESTION", "category": "Style", "severity": "Info", "original": "???", "start": 2, "length": 3, "fixes": [{ "kind": "Replace", "replacementText": "?" }], "expectedTextAfterTopFix": "Що?" }
+      ]
+    },
+    {
+      "name": "POS: Space before apostrophe inside valid dictionary word",
+      "text": "Сім 'я дружна.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_SPACE_BEFORE_APOSTROPHE", "category": "Typography", "severity": "Warning", "original": "Сім 'я", "start": 0, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "Сім'я" }], "expectedTextAfterTopFix": "Сім'я дружна." }
+      ]
+    },
+    {
+      "name": "POS: Space after apostrophe inside valid dictionary word",
+      "text": "Сім' я дружна.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_SPACE_AFTER_APOSTROPHE", "category": "Typography", "severity": "Warning", "original": "Сім' я", "start": 0, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "Сім'я" }], "expectedTextAfterTopFix": "Сім'я дружна." }
+      ]
+    },
+    {
+      "name": "POS: Hyphen used instead of em-dash",
+      "text": "Слово - інше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_HYPHEN_FOR_DASH", "category": "Typography", "severity": "Warning", "original": "Слово - інше", "start": 0, "length": 12, "fixes": [{ "kind": "Replace", "replacementText": "Слово — інше" }], "expectedTextAfterTopFix": "Слово — інше." }
+      ]
+    },
+    {
+      "name": "POS: Defect 05 double hyphen replaced by em-dash",
+      "text": "Слово -- інше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_DOUBLE_HYPHEN", "category": "Typography", "severity": "Warning", "original": "--", "start": 6, "length": 2, "fixes": [{ "kind": "Replace", "replacementText": "—" }], "expectedTextAfterTopFix": "Слово — інше." }
+      ]
+    },
+    {
+      "name": "POS: Missing spaces on both sides of em-dash",
+      "text": "Слово—інше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_MISSING_SPACE_DASH", "category": "Typography", "severity": "Warning", "original": "Слово—інше", "start": 0, "length": 10, "fixes": [{ "kind": "Replace", "replacementText": "Слово — інше" }], "expectedTextAfterTopFix": "Слово — інше." }
+      ]
+    },
+    {
+      "name": "POS: Asymmetric missing space after em-dash",
+      "text": "Слово— інше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_MISSING_SPACE_DASH", "category": "Typography", "severity": "Warning", "original": "Слово— інше", "start": 0, "length": 11, "fixes": [{ "kind": "Replace", "replacementText": "Слово — інше" }], "expectedTextAfterTopFix": "Слово — інше." }
+      ]
+    },
+    {
+      "name": "POS: Asymmetric missing space before em-dash",
+      "text": "Слово —інше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_MISSING_SPACE_DASH", "category": "Typography", "severity": "Warning", "original": "Слово —інше", "start": 0, "length": 11, "fixes": [{ "kind": "Replace", "replacementText": "Слово — інше" }], "expectedTextAfterTopFix": "Слово — інше." }
+      ]
+    },
+    {
+      "name": "POS: Space inside guillemets",
+      "text": "« Слово» і «слово ».",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_SPACE_INSIDE_QUOTES", "original": "« Слово", "start": 0, "length": 7, "fixes": [{ "kind": "Replace", "replacementText": "«Слово" }] },
+        { "ruleId": "UK_UA_PUNCT_SPACE_INSIDE_QUOTES", "original": "слово »", "start": 12, "length": 7, "fixes": [{ "kind": "Replace", "replacementText": "слово»" }] }
+      ]
+    },
+    {
+      "name": "POS: EC-04 Space before Ukrainian closing U+201C and after U+201E",
+      "text": "„ Слово“ та „текст “.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_SPACE_INSIDE_QUOTES", "original": "„ Слово", "start": 0, "length": 7, "fixes": [{ "kind": "Replace", "replacementText": "„Слово" }] },
+        { "ruleId": "UK_UA_PUNCT_SPACE_INSIDE_QUOTES", "original": "текст “", "start": 13, "length": 7, "fixes": [{ "kind": "Replace", "replacementText": "текст“" }] }
+      ]
+    },
+    {
+      "name": "POS: Space inside parentheses",
+      "text": "( Слово) і (слово ).",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_SPACE_INSIDE_PARENTHESES", "original": "( Слово", "start": 0, "length": 7, "fixes": [{ "kind": "Replace", "replacementText": "(Слово" }] },
+        { "ruleId": "UK_UA_PUNCT_SPACE_INSIDE_PARENTHESES", "original": "слово )", "start": 12, "length": 7, "fixes": [{ "kind": "Replace", "replacementText": "слово)" }] }
+      ]
+    },
+    {
+      "name": "POS: Missing space before opening parenthesis",
+      "text": "Слово(примітка).",
+      "diagnostics": [
+        { "ruleId": "UK_UA_PUNCT_MISSING_SPACE_BEFORE_PARENTHESIS", "category": "Typography", "severity": "Warning", "original": "Слово(", "start": 0, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "Слово (" }], "expectedTextAfterTopFix": "Слово (примітка)." }
+      ]
+    },
+    {
+      "name": "NEG: Defect 09 single-quoted word never triggers ApostropheSpacing",
+      "text": "Він 'сказав' мені правду.",
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Abbreviation dot before comma, filename dot, initials, and English curly quotes are valid",
+      "text": "Ми купили фрукти, овочі і т. д., а також файл document.pdf та “слово” для Т. Г. Шевченка.",
+      "diagnostics": []
+    }
+  ]
+}

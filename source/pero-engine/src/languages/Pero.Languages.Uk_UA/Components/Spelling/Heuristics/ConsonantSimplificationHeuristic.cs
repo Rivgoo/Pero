@@ -1,16 +1,34 @@
-﻿using Pero.Abstractions.Contracts;
+using Pero.Core.Pipeline;
 
 namespace Pero.Languages.Uk_UA.Components.Spelling.Heuristics;
 
-public class ConsonantSimplificationHeuristic : ISpellingHeuristic
+public sealed class ConsonantSimplificationHeuristic(float editCost = 0.35f, float confidence = 0.85f) : ISpellingHeuristic
 {
-	public IEnumerable<string> Generate(string word)
-	{
-		if (word.Contains("стн")) yield return word.Replace("стн", "сн");
-		if (word.Contains("сн")) yield return word.Replace("сн", "стн");
-		if (word.Contains("ждн")) yield return word.Replace("ждн", "жн");
-		if (word.Contains("здн")) yield return word.Replace("здн", "зн");
-		if (word.Contains("тч")) yield return word.Replace("тч", "чч");
-		if (word.Contains("шся")) yield return word.Replace("шся", "сся");
-	}
+    public string Name => "Ukrainian.ConsonantSimplification";
+
+    public void Generate(ReadOnlySpan<char> word, ICollection<HeuristicCandidate> output)
+    {
+        if (word.IsEmpty)
+            return;
+
+        string text = word.ToString();
+
+        if (text.Contains("стн", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(text.Replace("стн", "сн", StringComparison.Ordinal), editCost, confidence, Name));
+
+        if (text.Contains("сн", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(text.Replace("сн", "стн", StringComparison.Ordinal), editCost, confidence, Name));
+
+        if (text.Contains("ждн", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(text.Replace("ждн", "жн", StringComparison.Ordinal), editCost, confidence, Name));
+
+        if (text.Contains("здн", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(text.Replace("здн", "зн", StringComparison.Ordinal), editCost, confidence, Name));
+
+        if (text.Contains("тч", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(text.Replace("тч", "чч", StringComparison.Ordinal), editCost, confidence, Name));
+
+        if (text.Contains("шся", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(text.Replace("шся", "сся", StringComparison.Ordinal), editCost, confidence, Name));
+    }
 }

@@ -1,8 +1,9 @@
-import { HydratedIssue } from '../../shared/contracts';
 import { IssuePresenter } from '../../core/i18n/IssuePresenter';
-import { Bridge } from './bridge';
+import { HydratedDiagnostic, HydratedFix } from '../../shared/contracts';
 import { Overlay } from '../ui/overlay';
 import { Tooltip } from '../ui/tooltip';
+import { Bridge } from './bridge';
+import { applyEditsToText, matchesDiagnosticOriginal } from './editApplier';
 
 const SESSION_CONFIG = {
   DebounceDelayMs: 750
@@ -16,10 +17,10 @@ interface ScrollState {
 export class InputSession {
   private readonly element: HTMLInputElement | HTMLTextAreaElement;
   private readonly overlay: Overlay;
-  
+
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private currentVersion = 0;
-  private errors: ReadonlyArray<HydratedIssue> = [];
+  private errors: ReadonlyArray<HydratedDiagnostic> = [];
   private isDestroyed = false;
 
   constructor(element: HTMLInputElement | HTMLTextAreaElement) {
@@ -73,8 +74,12 @@ export class InputSession {
     const caretPosition = this.element.selectionStart;
     if (caretPosition === null) return;
 
-    const activeError = this.errors.find(e => caretPosition >= e.start && caretPosition <= e.end);
-    
+    const activeError = this.errors.find(d => {
+      const start = d.span.start;
+      const end = start + d.span.length;
+      return caretPosition >= start && caretPosition <= end;
+    });
+
     if (activeError) {
       this.displayTooltipForError(event, activeError);
       return;
@@ -83,24 +88,21 @@ export class InputSession {
     Tooltip.getInstance().hide();
   };
 
-  private displayTooltipForError(event: Event, error: HydratedIssue): void {
-    const errorId = this.buildErrorId(error);
+  private displayTooltipForError(event: Event, diagnostic: HydratedDiagnostic): void {
+    const errorId = Overlay.buildErrorId(diagnostic);
     const targetElement = this.overlay.getElementByErrorId(errorId);
-    
+
     if (targetElement) {
       event.stopPropagation();
       Tooltip.getInstance().show(
-        targetElement, 
-        this.element, 
-        error, 
-        errorId, 
-        (fix) => this.applyFix(error, fix)
+        targetElement,
+        this.element,
+        diagnostic,
+        errorId,
+        (fix) => this.applyFix(diagnostic, fix),
+        (word) => this.handleAddWordToDictionary(word)
       );
     }
-  }
-
-  private buildErrorId(error: HydratedIssue): string {
-    return `${error.start}-${error.end}`;
   }
 
   private clearErrorsVisually(): void {
@@ -138,37 +140,52 @@ export class InputSession {
     const requestVersion = this.currentVersion;
 
     const response = await Bridge.checkText(text);
-    
+
     if (this.isDestroyed || requestVersion !== this.currentVersion) {
       return;
     }
 
     if (response.isSuccess) {
-      const hydratedErrors = response.issues.map(IssuePresenter.hydrate);
-      this.updateErrors(text, hydratedErrors);
+      const hydratedDiagnostics = response.diagnostics.map(IssuePresenter.hydrate);
+      this.updateErrors(text, hydratedDiagnostics);
     }
   }
 
-  private updateErrors(text: string, errors: ReadonlyArray<HydratedIssue>): void {
+  private updateErrors(text: string, errors: ReadonlyArray<HydratedDiagnostic>): void {
     this.errors = errors;
     this.overlay.renderErrors(text, this.errors);
   }
 
-  private applyFix(error: HydratedIssue, fixValue: string): void {
+  private applyFix(diagnostic: HydratedDiagnostic, fix: HydratedFix): void {
     const originalText = this.element.value;
-    const currentSegment = originalText.substring(error.start, error.end);
-    
-    if (currentSegment !== error.original) {
+    if (!matchesDiagnosticOriginal(originalText, diagnostic)) {
+      this.runImmediateCheck();
+      return;
+    }
+
+    const editOutcome = applyEditsToText(originalText, fix.edits);
+    if (!editOutcome.ok) {
       this.runImmediateCheck();
       return;
     }
 
     const scrollState = this.captureScrollState();
-    
-    this.replaceText(error.start, error.end, fixValue);
+
+    for (const edit of editOutcome.sortedEdits) {
+      const editStart = edit.span.start;
+      const editEnd = editStart + edit.span.length;
+      this.replaceText(editStart, editEnd, edit.replacementText);
+    }
+
     this.restoreScrollState(scrollState);
-    
     this.runImmediateCheck();
+  }
+
+  private async handleAddWordToDictionary(word: string): Promise<void> {
+    await Bridge.addWordToUserLexicon(word);
+    if (!this.isDestroyed) {
+      this.runImmediateCheck();
+    }
   }
 
   private replaceText(start: number, end: number, replacement: string): void {
@@ -176,7 +193,6 @@ export class InputSession {
     this.element.setSelectionRange(start, end);
 
     const success = document.execCommand('insertText', false, replacement);
-    
     if (!success) {
       this.element.setRangeText(replacement, start, end, 'end');
       this.element.dispatchEvent(new Event('input', { bubbles: true }));

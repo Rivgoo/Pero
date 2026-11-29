@@ -1,14 +1,26 @@
-﻿using Pero.Abstractions.Contracts;
+using Pero.Core.Pipeline;
 
 namespace Pero.Languages.Uk_UA.Components.Spelling.Heuristics;
 
-public class VerbEndingHeuristic : ISpellingHeuristic
+public sealed class VerbEndingHeuristic(float editCost = 0.35f, float confidence = 0.85f) : ISpellingHeuristic
 {
-	public IEnumerable<string> Generate(string word)
-	{
-		if (word.EndsWith("ця")) yield return word[..^2] + "ться";
-		if (word.EndsWith("тця")) yield return word[..^3] + "ться";
-		if (word.EndsWith("ся")) yield return word[..^2] + "шся";
-		if (word.EndsWith("т") || word.EndsWith("ть")) yield return word + "ь";
-	}
+    public string Name => "Ukrainian.VerbEnding";
+
+    public void Generate(ReadOnlySpan<char> word, ICollection<HeuristicCandidate> output)
+    {
+        if (word.Length < 2)
+            return;
+
+        if (word.EndsWith("ця", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(string.Concat(word[..^2], "ться"), editCost, confidence, Name));
+
+        if (word.EndsWith("тця", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(string.Concat(word[..^3], "ться"), editCost, confidence, Name));
+
+        if (word.EndsWith("ся", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(string.Concat(word[..^2], "шся"), editCost, confidence, Name));
+
+        if (word.EndsWith("т", StringComparison.Ordinal) || word.EndsWith("ть", StringComparison.Ordinal))
+            output.Add(new HeuristicCandidate(string.Concat(word, "ь"), editCost, confidence, Name));
+    }
 }

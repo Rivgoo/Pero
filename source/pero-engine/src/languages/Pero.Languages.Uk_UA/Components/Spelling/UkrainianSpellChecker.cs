@@ -1,197 +1,470 @@
-﻿using Pero.Abstractions.Contracts;
-using Pero.Abstractions.Models;
-using Pero.Abstractions.Telemetry;
-using Pero.Kernel.Fuzzy;
-using Pero.Kernel.Ngrams;
-using Pero.Kernel.Utils;
-using Pero.Languages.Uk_UA.Components.Caching;
-using Pero.Languages.Uk_UA.Components.Spelling.Context;
-using Pero.Languages.Uk_UA.Extensions;
+using System.Text;
+using Pero.Core.Diagnostics;
+using Pero.Core.Document;
+using Pero.Core.Engine;
+using Pero.Core.Pipeline;
+using Pero.Engine.Analysis;
+using Pero.Engine.Data.Lexicon;
+using Pero.Engine.Spelling.Candidates;
+using Pero.Engine.Spelling.Fuzzy;
+using Pero.Engine.Spelling.Ranking;
+using Pero.Engine.Spelling.SymSpell;
+using Pero.Engine.Structure;
+using Pero.Languages.Uk_UA.Components.Lexing;
+using Pero.Languages.Uk_UA.Configuration;
+using Pero.Languages.Uk_UA.Models.Morphology;
 
-namespace Pero.Languages.Uk_UA.Components;
+namespace Pero.Languages.Uk_UA.Components.Spelling;
 
-public class UkrainianSpellChecker : ISpellChecker
+public sealed class UkrainianSpellCheckerOptions
 {
-	private const string IssueId = "UK_UA_SPELLING_ERROR";
-	private const string UnknownWordIssueId = "UK_UA_SPELLING_UNKNOWN_WORD";
-	private const char CanonicalApostrophe = '\'';
-	private const int MinCandidatesForEarlyExit = 3;
+    public int MinCandidatesBeforeSymSpell { get; init; } = 3;
+    public int MinSplitWordLength { get; init; } = 4;
+    public bool EnableDeepFuzzyByDefault { get; init; } = true;
+    public float HomoglyphDirectEditCost { get; init; } = 0.05f;
+    public float HomoglyphDirectConfidence { get; init; } = 0.95f;
+}
 
-	private readonly FuzzyMatcher<UkMorphologyTag> fuzzyMatcher;
-	private readonly VirtualSymSpell<UkMorphologyTag> virtualSymSpell;
-	private readonly LexiconCache lexicon;
-	private readonly NgramLanguageModel ngramModel;
-	private readonly IReadOnlyList<ISpellingHeuristic> heuristics;
+/// <summary>
+/// Context-aware Ukrainian spell-checker respecting disabled rules, pre-spelling artifact claims,
+/// layered user exceptions, registered abbreviations, morphological context scoring, and bounded fuzzy matching.
+/// </summary>
+public sealed class UkrainianSpellChecker : ISpellChecker
+{
+    private const char CanonicalApostrophe = '\'';
 
-	public UkrainianSpellChecker(
-		FuzzyMatcher<UkMorphologyTag> fuzzyMatcher,
-		VirtualSymSpell<UkMorphologyTag> virtualSymSpell,
-		LexiconCache lexicon,
-		NgramLanguageModel ngramModel,
-		IEnumerable<ISpellingHeuristic> heuristics)
-	{
-		this.fuzzyMatcher = fuzzyMatcher;
-		this.virtualSymSpell = virtualSymSpell;
-		this.lexicon = lexicon;
-		this.ngramModel = ngramModel;
-		this.heuristics = heuristics.ToList();
-	}
+    private readonly CompositeLexicon<UkMorphologyTag> _lexicon;
+    private readonly ThreadSafeFuzzyMatcher<UkMorphologyTag> _fuzzyMatcher;
+    private readonly VirtualSymSpellEngine<UkMorphologyTag> _symSpell;
+    private readonly LogLinearCandidateRanker<UkMorphologyTag> _ranker;
+    private readonly IReadOnlyList<ISpellingHeuristic> _heuristics;
+    private readonly ArtifactsProfile _artifactsProfile;
+    private readonly UkrainianSpellCheckerOptions _options;
+    private readonly IUkrainianSegmentationProfile? _segmentationProfile;
 
-	public IEnumerable<TextIssue> Check(AnalyzedDocument document, ITelemetryTracker telemetry)
-	{
-		DocumentSessionCache sessionCache;
-		using (telemetry.Measure("SpellCheck.SessionCacheInit"))
-		{
-			sessionCache = new DocumentSessionCache(document);
-		}
+    public UkrainianSpellChecker(
+        CompositeLexicon<UkMorphologyTag> lexicon,
+        ThreadSafeFuzzyMatcher<UkMorphologyTag> fuzzyMatcher,
+        VirtualSymSpellEngine<UkMorphologyTag> symSpell,
+        LogLinearCandidateRanker<UkMorphologyTag> ranker,
+        IEnumerable<ISpellingHeuristic> heuristics,
+        ArtifactsProfile artifactsProfile,
+        UkrainianSpellCheckerOptions? options = null,
+        IUkrainianSegmentationProfile? segmentationProfile = null)
+    {
+        ArgumentNullException.ThrowIfNull(lexicon);
+        ArgumentNullException.ThrowIfNull(fuzzyMatcher);
+        ArgumentNullException.ThrowIfNull(symSpell);
+        ArgumentNullException.ThrowIfNull(ranker);
+        ArgumentNullException.ThrowIfNull(heuristics);
+        ArgumentNullException.ThrowIfNull(artifactsProfile);
 
-		var contextRanker = new ContextRanker(sessionCache, ngramModel);
+        _lexicon = lexicon;
+        _fuzzyMatcher = fuzzyMatcher;
+        _symSpell = symSpell;
+        _ranker = ranker;
+        _heuristics = heuristics.ToArray();
+        _artifactsProfile = artifactsProfile;
+        _options = options ?? new UkrainianSpellCheckerOptions();
+        _segmentationProfile = segmentationProfile;
+    }
 
-		foreach (var sentence in document.Sentences)
-		{
-			foreach (var token in sentence.Tokens)
-			{
-				if (token.Type != TokenType.Word || !token.IsUnknown()) continue;
+    public IReadOnlyCollection<RuleDescriptor> SupportedRules { get; } =
+    [
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingErrorId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingUnknownWordId)
+    ];
 
-				string normalizedText;
-				bool hasHomoglyphs;
+    public void Check(AnalyzedDocument document, IAnalysisContext context, IDiagnosticCollector collector)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(collector);
 
-				using (telemetry.Measure("SpellCheck.StringNormalization"))
-				{
-					normalizedText = NormalizeApostrophes(token.NormalizedText);
-					hasHomoglyphs = HasLatinHomoglyphs(token.Text);
-				}
+        bool checkSpellingError = collector.IsRuleEnabled(UkrainianRuleCatalog.SpellingErrorId);
+        bool checkUnknownWord = collector.IsRuleEnabled(UkrainianRuleCatalog.SpellingUnknownWordId);
 
-				if (!hasHomoglyphs && ContainsNonUkrainianChars(normalizedText)) continue;
+        if (!checkSpellingError && !checkUnknownWord)
+            return;
 
-				var combinedCandidates = new List<CorrectionCandidate<UkMorphologyTag>>();
-				string searchTarget = hasHomoglyphs ? CleanHomoglyphs(normalizedText) : normalizedText;
-				char userApostropheStyle = DetectUserApostrophe(token.Text);
+        document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? morphLayer);
+        document.Annotations.TryGetLayer<IArtifactClaimLayer>(out IArtifactClaimLayer? claimLayer);
 
-				if (hasHomoglyphs)
-				{
-					TryAddDictCandidates(searchTarget, combinedCandidates, 0f, 2.0f);
-				}
+        bool deepFuzzyEnabled = ResolveDeepFuzzyEnabled(context.Profile);
+        var heuristicBuffer = new List<HeuristicCandidate>(8);
+        var candidateMap = new Dictionary<string, CorrectionCandidate<UkMorphologyTag>>(StringComparer.Ordinal);
 
-				if (combinedCandidates.Count == 0 && searchTarget.Length >= 4)
-				{
-					foreach (var splitCandidate in virtualSymSpell.GetSplitCandidates(searchTarget))
-					{
-						combinedCandidates.Add(splitCandidate);
-					}
-				}
+        foreach (Token token in document.Tokens)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
 
-				using (telemetry.Measure("SpellCheck.HeuristicsGeneration"))
-				{
-					foreach (var heuristic in heuristics)
-					{
-						foreach (var heuristicWord in heuristic.Generate(searchTarget))
-						{
-							TryAddDictCandidates(heuristicWord, combinedCandidates, 0.5f, 5.0f);
-						}
-					}
-				}
+            if (token.Kind != TokenKind.Word)
+                continue;
 
-				if (combinedCandidates.Count < MinCandidatesForEarlyExit)
-				{
-					using (telemetry.Measure("SpellCheck.SymSpell"))
-					{
-						foreach (var ed1 in virtualSymSpell.GetCandidates(searchTarget))
-						{
-							if (!combinedCandidates.Any(c => c.Word == ed1.Word))
-								combinedCandidates.Add(ed1);
-						}
-					}
-				}
+            if (morphLayer is not null && morphLayer.IsKnownWord(token.DocumentIndex))
+                continue;
 
-				//if (combinedCandidates.Count == 0)
-				//{
-				//	using (telemetry.Measure("SpellCheck.FuzzyMatcher"))
-				//	{
-				//		var deepCandidates = fuzzyMatcher.Suggest(searchTarget);
-				//		if (deepCandidates.Length > 0)
-				//			combinedCandidates.AddRange(deepCandidates);
-				//	}
-				//}
+            string normalizedApostrophes = NormalizeApostrophes(token.NormalizedText);
+            if (_lexicon.IsKnownWord(normalizedApostrophes.AsSpan(), context.UserLexicon, context.Profile.SessionIgnoredWords))
+                continue;
 
-				IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> rankedCandidates;
-				using (telemetry.Measure("SpellCheck.ContextRanking"))
-				{
-					rankedCandidates = contextRanker.Rank(sentence, token, combinedCandidates);
-				}
+            if (IsKnownDotAbbreviation(document, token))
+                continue;
 
-				List<string> suggestions;
-				using (telemetry.Measure("SpellCheck.SuggestionFormatting"))
-				{
-					suggestions = rankedCandidates
-						.Take(5)
-						.Select(c => MatchCapitalization(RestoreApostropheStyle(c.Word, userApostropheStyle), token.Text))
-						.Distinct()
-						.ToList();
-				}
+            if (claimLayer is not null && claimLayer.IsClaimed(token.Span))
+            {
+                if (context.IsInspectionMode)
+                    context.RecordSpellCheckTrace(new SpellCheckTrace(token.Text, token.Span, SkippedAsClaimed: true, SkippedAsNonNative: false, []));
 
-				var messageArgs = new Dictionary<string, string> { { "word", token.Text } };
+                continue;
+            }
 
-				if (suggestions.Count > 0)
-				{
-					yield return IssueFactory.CreateFrom(token, IssueId, IssueCategory.Spelling, suggestions, messageArgs);
-				}
-				else
-				{
-					yield return IssueFactory.CreateFrom(token, UnknownWordIssueId, IssueCategory.Spelling, null, messageArgs);
-				}
-			}
-		}
-	}
+            bool hasHomoglyphs = ContainsMappedLatinHomoglyph(token.Text);
+            if (!hasHomoglyphs && ContainsNonUkrainianChars(normalizedApostrophes))
+            {
+                if (context.IsInspectionMode)
+                    context.RecordSpellCheckTrace(new SpellCheckTrace(token.Text, token.Span, SkippedAsClaimed: false, SkippedAsNonNative: true, []));
 
-	private void TryAddDictCandidates(string word, List<CorrectionCandidate<UkMorphologyTag>> pool, float distance, float bonus)
-	{
-		var dictTags = lexicon.GetCandidates(word);
-		if (dictTags.Count > 0)
-		{
-			float score = distance - bonus - 10.0f;
-			var typedTags = dictTags.Select(tg => tg.Tag as UkMorphologyTag).Where(t => t != null).ToArray();
-			pool.Add(new CorrectionCandidate<UkMorphologyTag>(word, distance, 31, score, typedTags!));
-		}
-	}
+                continue;
+            }
 
-	private static bool HasLatinHomoglyphs(string word) => word.Any(c => c is 'a' or 'o' or 'e' or 'i' or 'p' or 'c' or 'x' or 'y');
+            string searchTarget = hasHomoglyphs
+                ? NormalizeApostrophes(CleanHomoglyphs(token.Text).ToLower(UkrainianLexer.UkCulture))
+                : normalizedApostrophes;
+            char userApostropheStyle = DetectUserApostrophe(token.Text);
+            candidateMap.Clear();
 
-	private static string CleanHomoglyphs(string word)
-	{
-		return word.Replace('a', 'а').Replace('o', 'о').Replace('e', 'е').Replace('i', 'і')
-				   .Replace('p', 'р').Replace('c', 'с').Replace('x', 'х').Replace('y', 'у');
-	}
+            CollectCandidates(
+                searchTarget,
+                hasHomoglyphs,
+                deepFuzzyEnabled,
+                candidateMap,
+                heuristicBuffer,
+                context);
 
-	private static bool ContainsNonUkrainianChars(string word)
-	{
-		foreach (char c in word)
-		{
-			if (c >= 'а' && c <= 'щ') continue;
-			if (c >= 'ю' && c <= 'я') continue;
-			if (c is 'ь' or 'і' or 'ї' or 'є' or 'ґ' or '\'' or '’' or 'ʼ' or '-') continue;
-			return true;
-		}
-		return false;
-	}
+            IReadOnlyList<ScoredCandidate<UkMorphologyTag>> rankedCandidates;
+            using (context.Telemetry.Measure("SpellCheck.ContextRanking"))
+                rankedCandidates = _ranker.Rank(document, token, [.. candidateMap.Values], context.CancellationToken);
 
-	private static string NormalizeApostrophes(string word) => word.Replace('’', CanonicalApostrophe).Replace('ʼ', CanonicalApostrophe);
-	private static char DetectUserApostrophe(string word) => word.Contains('’') ? '’' : (word.Contains('ʼ') ? 'ʼ' : CanonicalApostrophe);
+            if (context.IsInspectionMode)
+            {
+                var traces = new ScoredCandidateTrace[rankedCandidates.Count];
+                for (int i = 0; i < rankedCandidates.Count; i++)
+                    traces[i] = rankedCandidates[i].Breakdown.ToTrace(rankedCandidates[i].Candidate.Word);
 
-	private static string RestoreApostropheStyle(string suggestion, char userApostrophe)
-	{
-		return userApostrophe == CanonicalApostrophe ? suggestion : suggestion.Replace(CanonicalApostrophe, userApostrophe);
-	}
+                context.RecordSpellCheckTrace(new SpellCheckTrace(
+                    token.Text,
+                    token.Span,
+                    SkippedAsClaimed: false,
+                    SkippedAsNonNative: false,
+                    traces));
+            }
 
-	private static string MatchCapitalization(string suggestion, string original)
-	{
-		if (string.IsNullOrEmpty(original) || string.IsNullOrEmpty(suggestion)) return suggestion;
+            EmitDiagnostic(
+                token,
+                rankedCandidates,
+                userApostropheStyle,
+                checkSpellingError,
+                checkUnknownWord,
+                context.Profile.MaxSuggestionsPerDiagnostic,
+                collector);
+        }
+    }
 
-		bool isAllUpper = original.All(c => !char.IsLetter(c) || char.IsUpper(c));
-		if (isAllUpper) return suggestion.ToUpperInvariant();
+    private bool IsKnownDotAbbreviation(AnalyzedDocument document, Token token)
+    {
+        if (_segmentationProfile is null)
+            return false;
 
-		if (char.IsUpper(original[0])) return char.ToUpperInvariant(suggestion[0]) + suggestion[1..];
+        Token? next = document.GetNextToken(token);
+        if (next is not { Kind: TokenKind.Punctuation, Text: "." } ||
+            !next.HasTrait(TokenTraits.AdjacentToPrevious))
+        {
+            return false;
+        }
 
-		return suggestion;
-	}
+        string lower = token.NormalizedText;
+        if (_segmentationProfile.StructuralAbbreviations.Contains(lower) ||
+            _segmentationProfile.TitleAbbreviations.Contains(lower) ||
+            _segmentationProfile.UnitAbbreviations.Contains(lower))
+        {
+            return true;
+        }
+
+        Token? prevSig = document.GetPreviousSignificantToken(token);
+        if (prevSig is { Kind: TokenKind.Punctuation, Text: "." })
+        {
+            Token? prevWord = document.GetPreviousSignificantToken(prevSig);
+            if (prevWord is { Kind: TokenKind.Word })
+            {
+                string composite = $"{prevWord.NormalizedText}.{lower}";
+                if (_segmentationProfile.StructuralAbbreviations.Contains(composite) ||
+                    _segmentationProfile.UnitAbbreviations.Contains(composite))
+                {
+                    return true;
+                }
+            }
+        }
+        else if (prevSig is { Kind: TokenKind.Punctuation, Text: "-" })
+        {
+            Token? prevDot = document.GetPreviousSignificantToken(prevSig);
+            if (prevDot is { Kind: TokenKind.Punctuation, Text: "." })
+            {
+                Token? prevWord = document.GetPreviousSignificantToken(prevDot);
+                if (prevWord is { Kind: TokenKind.Word } &&
+                    _segmentationProfile.StructuralAbbreviations.Contains($"{prevWord.NormalizedText}.-{lower}"))
+                {
+                    return true;
+                }
+            }
+        }
+
+        Token? nextSigAfterDot = document.GetNextSignificantToken(next);
+        if (nextSigAfterDot is { Kind: TokenKind.Word })
+        {
+            Token? secondDot = document.GetNextToken(nextSigAfterDot);
+            if (secondDot is { Kind: TokenKind.Punctuation, Text: "." } &&
+                secondDot.HasTrait(TokenTraits.AdjacentToPrevious))
+            {
+                string forwardComposite = $"{lower}.{nextSigAfterDot.NormalizedText}";
+                if (_segmentationProfile.StructuralAbbreviations.Contains(forwardComposite) ||
+                    _segmentationProfile.UnitAbbreviations.Contains(forwardComposite))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private void CollectCandidates(
+        string searchTarget,
+        bool hasHomoglyphs,
+        bool deepFuzzyEnabled,
+        Dictionary<string, CorrectionCandidate<UkMorphologyTag>> candidateMap,
+        List<HeuristicCandidate> heuristicBuffer,
+        IAnalysisContext context)
+    {
+        if (hasHomoglyphs)
+        {
+            TryAddLexiconCandidate(
+                searchTarget,
+                _options.HomoglyphDirectEditCost,
+                _options.HomoglyphDirectConfidence,
+                "HomoglyphClean",
+                candidateMap);
+        }
+
+        if (candidateMap.Count == 0 && searchTarget.Length >= _options.MinSplitWordLength)
+        {
+            foreach (CorrectionCandidate<UkMorphologyTag> splitCandidate in _symSpell.GetSplitCandidates(searchTarget, context.CancellationToken))
+                MergeCandidate(candidateMap, splitCandidate);
+        }
+
+        using (context.Telemetry.Measure("SpellCheck.HeuristicsGeneration"))
+        {
+            heuristicBuffer.Clear();
+            ReadOnlySpan<char> targetSpan = searchTarget.AsSpan();
+
+            for (int h = 0; h < _heuristics.Count; h++)
+                _heuristics[h].Generate(targetSpan, heuristicBuffer);
+
+            for (int i = 0; i < heuristicBuffer.Count; i++)
+            {
+                HeuristicCandidate heuristic = heuristicBuffer[i];
+                TryAddLexiconCandidate(
+                    heuristic.Word,
+                    heuristic.EditCost,
+                    heuristic.Confidence,
+                    heuristic.HeuristicName,
+                    candidateMap);
+            }
+        }
+
+        if (candidateMap.Count < _options.MinCandidatesBeforeSymSpell)
+        {
+            using (context.Telemetry.Measure("SpellCheck.SymSpell"))
+            {
+                foreach (CorrectionCandidate<UkMorphologyTag> symCandidate in _symSpell.GetCandidates(searchTarget, context.CancellationToken))
+                    MergeCandidate(candidateMap, symCandidate);
+            }
+        }
+
+        if (deepFuzzyEnabled && candidateMap.Count == 0)
+        {
+            using (context.Telemetry.Measure("SpellCheck.FuzzyMatcher"))
+            {
+                foreach (CorrectionCandidate<UkMorphologyTag> fuzzyCandidate in _fuzzyMatcher.Suggest(searchTarget, context.CancellationToken))
+                    MergeCandidate(candidateMap, fuzzyCandidate);
+            }
+        }
+    }
+
+    private void EmitDiagnostic(
+        Token token,
+        IReadOnlyList<ScoredCandidate<UkMorphologyTag>> rankedCandidates,
+        char userApostropheStyle,
+        bool checkSpellingError,
+        bool checkUnknownWord,
+        int maxSuggestions,
+        IDiagnosticCollector collector)
+    {
+        var messageArgs = new Dictionary<string, string>(StringComparer.Ordinal) { ["word"] = token.Text };
+
+        if (rankedCandidates.Count > 0)
+        {
+            if (!checkSpellingError)
+                return;
+
+            var fixes = new List<SuggestedFix>(Math.Min(rankedCandidates.Count, maxSuggestions));
+            var seenSuggestions = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < rankedCandidates.Count && fixes.Count < maxSuggestions; i++)
+            {
+                ScoredCandidate<UkMorphologyTag> scored = rankedCandidates[i];
+                string formatted = MatchCapitalization(
+                    RestoreApostropheStyle(scored.Candidate.Word, userApostropheStyle),
+                    token.Text);
+
+                if (!seenSuggestions.Add(formatted))
+                    continue;
+
+                float confidence = Math.Clamp(1.0f / (1.0f + Math.Max(0f, scored.Breakdown.TotalEnergy)), 0.10f, 1.0f);
+                SuggestedFix fix = string.Equals(scored.Candidate.Source, "SymSpell.Split", StringComparison.Ordinal)
+                    ? SuggestedFix.Split(token.Span, formatted, confidence)
+                    : SuggestedFix.Replace(token.Span, formatted, confidence);
+
+                fixes.Add(fix);
+            }
+
+            if (fixes.Count > 0)
+            {
+                RuleDescriptor rule = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingErrorId);
+                collector.Report(DiagnosticFactory.FromToken(rule, token, fixes, messageArgs, fixes[0].Confidence, "UkrainianSpellChecker"));
+                return;
+            }
+        }
+
+        if (!checkUnknownWord)
+            return;
+
+        RuleDescriptor unknownRule = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingUnknownWordId);
+        collector.Report(DiagnosticFactory.FromToken(unknownRule, token, [], messageArgs, 0.85f, "UkrainianSpellChecker"));
+    }
+
+    private void TryAddLexiconCandidate(
+        string word,
+        float editCost,
+        float heuristicConfidence,
+        string source,
+        Dictionary<string, CorrectionCandidate<UkMorphologyTag>> candidateMap)
+    {
+        if (!_lexicon.TryGetFrequencyAndTags(word.AsSpan(), out byte frequency, out UkMorphologyTag[] tags))
+            return;
+
+        float baseScore = editCost - (frequency * 0.025f) - (heuristicConfidence * 0.40f);
+        var candidate = new CorrectionCandidate<UkMorphologyTag>(
+            word,
+            editCost,
+            frequency,
+            baseScore,
+            tags,
+            heuristicConfidence,
+            source);
+
+        MergeCandidate(candidateMap, candidate);
+    }
+
+    private static void MergeCandidate(
+        Dictionary<string, CorrectionCandidate<UkMorphologyTag>> map,
+        CorrectionCandidate<UkMorphologyTag> candidate)
+    {
+        if (!map.TryGetValue(candidate.Word, out CorrectionCandidate<UkMorphologyTag> existing) ||
+            candidate.BaseScore < existing.BaseScore)
+        {
+            map[candidate.Word] = candidate;
+        }
+    }
+
+    private bool ResolveDeepFuzzyEnabled(AnalysisProfile profile)
+    {
+        string? flag = profile.GetLanguageOption("enableDeepFuzzy");
+        return flag is not null && bool.TryParse(flag, out bool parsed)
+            ? parsed
+            : _options.EnableDeepFuzzyByDefault;
+    }
+
+    private bool ContainsMappedLatinHomoglyph(string word)
+    {
+        foreach (char c in word)
+        {
+            if (_artifactsProfile.HomoglyphMap.ContainsKey(c))
+                return true;
+        }
+
+        return false;
+    }
+
+    private string CleanHomoglyphs(string word)
+    {
+        var sb = new StringBuilder(word.Length);
+        foreach (char c in word)
+            sb.Append(_artifactsProfile.HomoglyphMap.TryGetValue(c, out char cyr) ? cyr : c);
+
+        return sb.ToString();
+    }
+
+    private static bool ContainsNonUkrainianChars(string word)
+    {
+        foreach (char c in word)
+        {
+            if (c is (>= 'а' and <= 'щ') or (>= 'ю' and <= 'я') or 'ь' or 'і' or 'ї' or 'є' or 'ґ' or '\'' or '’' or 'ʼ' or '-')
+                continue;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string NormalizeApostrophes(string word) =>
+        word.Replace('’', CanonicalApostrophe).Replace('ʼ', CanonicalApostrophe);
+
+    private static char DetectUserApostrophe(string word) =>
+        word.Contains('’') ? '’' : (word.Contains('ʼ') ? 'ʼ' : CanonicalApostrophe);
+
+    private static string RestoreApostropheStyle(string suggestion, char userApostrophe) =>
+        userApostrophe == CanonicalApostrophe
+            ? suggestion
+            : suggestion.Replace(CanonicalApostrophe, userApostrophe);
+
+    private static string MatchCapitalization(string suggestion, string original)
+    {
+        if (string.IsNullOrEmpty(original) || string.IsNullOrEmpty(suggestion))
+            return suggestion;
+
+        bool hasLetter = false;
+        bool allUpper = true;
+        foreach (char c in original)
+        {
+            if (!char.IsLetter(c))
+                continue;
+
+            hasLetter = true;
+            if (!char.IsUpper(c))
+            {
+                allUpper = false;
+                break;
+            }
+        }
+
+        if (hasLetter && allUpper)
+            return suggestion.ToUpper(UkrainianLexer.UkCulture);
+
+        if (char.IsUpper(original[0]))
+            return char.ToUpper(suggestion[0], UkrainianLexer.UkCulture) + suggestion[1..];
+
+        return suggestion;
+    }
 }

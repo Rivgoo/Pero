@@ -1,0 +1,68 @@
+{
+  "description": "Golden suite for all 7 NumberAndUnitAnalyzer rules including Defect 04 en-dash fix, hyphenated 5-ого fix, and alphanumeric unit whitelisting.",
+  "cases": [
+    {
+      "name": "POS: Missing space between number and Cyrillic unit",
+      "text": "Ціна 100грн сьогодні.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_NUM_MISSING_SPACE_UNIT", "category": "Typography", "severity": "Warning", "original": "100грн", "start": 5, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "100 грн" }], "expectedTextAfterTopFix": "Ціна 100 грн сьогодні." }
+      ]
+    },
+    {
+      "name": "POS: Missing space before percent and permille",
+      "text": "Знижка 50% діє.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_NUM_MISSING_SPACE_PERCENT", "category": "Typography", "severity": "Warning", "original": "50%", "start": 7, "length": 3, "fixes": [{ "kind": "Replace", "replacementText": "50 %" }], "expectedTextAfterTopFix": "Знижка 50 % діє." }
+      ]
+    },
+    {
+      "name": "POS: Missing hyphen in ordinal ending",
+      "text": "Зайняв 5го місця.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_NUM_MISSING_HYPHEN_ENDING", "category": "Grammar", "severity": "Warning", "original": "5го", "start": 7, "length": 3, "fixes": [{ "kind": "Replace", "replacementText": "5-го" }], "expectedTextAfterTopFix": "Зайняв 5-го місця." }
+      ]
+    },
+    {
+      "name": "POS: Wrong long ordinal ending (unhyphenated and hyphenated 5-ого)",
+      "text": "Зайняв 5ого місця, а прийшов 5-ого числа.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_NUM_WRONG_ENDING", "category": "Grammar", "severity": "Warning", "original": "5ого", "start": 7, "length": 4, "fixes": [{ "kind": "Replace", "replacementText": "5-го" }] },
+        { "ruleId": "UK_UA_NUM_WRONG_ENDING", "category": "Grammar", "severity": "Warning", "original": "5-ого", "start": 29, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "5-го" }] }
+      ]
+    },
+    {
+      "name": "POS: Spaced numeric range collapsed to unspaced en-dash",
+      "text": "Діапазон 10 - 20 метрів.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_NUM_SPACED_RANGE", "category": "Typography", "severity": "Warning", "original": "10 - 20", "start": 9, "length": 7, "fixes": [{ "kind": "Replace", "replacementText": "10–20" }], "expectedTextAfterTopFix": "Діапазон 10–20 метрів." }
+      ]
+    },
+    {
+      "name": "POS: Hyphen and em-dash numeric ranges normalized to en-dash",
+      "text": "Роки 10-20 та числа 30—40.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_NUM_WRONG_DASH_RANGE", "original": "10-20", "start": 5, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "10–20" }] },
+        { "ruleId": "UK_UA_NUM_WRONG_DASH_RANGE", "original": "30—40", "start": 20, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "30–40" }] }
+      ]
+    },
+    {
+      "name": "POS: Cyrillic Roman numerals fixed to Latin",
+      "text": "ХІХ століття і ІХ століття.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_NUM_ROMAN_CYRILLIC", "original": "ХІХ", "start": 0, "length": 3, "fixes": [{ "kind": "Replace", "replacementText": "XIX" }] },
+        { "ruleId": "UK_UA_NUM_ROMAN_CYRILLIC", "original": "ІХ", "start": 15, "length": 2, "fixes": [{ "kind": "Replace", "replacementText": "IX" }] }
+      ]
+    },
+    {
+      "name": "NEG: Defect 04 valid en-dash range 10–20 is never flagged",
+      "text": "Діапазон 10–20 метрів.",
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Alphanumeric technical terms 3D, 4K, 5G, 16px, 10rem, H2O are excluded",
+      "text": "Формат 3D, 4K, 5G та 16px або 10rem і H2O та CO2.",
+      "disabledRules": ["UK_UA_SPELLING_ERROR", "UK_UA_SPELLING_UNKNOWN_WORD"],
+      "diagnostics": []
+    }
+  ]
+}

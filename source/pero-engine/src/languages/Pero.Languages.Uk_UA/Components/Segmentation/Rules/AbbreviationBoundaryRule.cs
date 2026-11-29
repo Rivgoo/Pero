@@ -1,157 +1,240 @@
-﻿using Pero.Abstractions.Contracts;
-using Pero.Abstractions.Models;
-using Pero.Kernel.Components.Segmentation;
+using Pero.Core.Document;
+using Pero.Engine.Structure;
+using Pero.Languages.Uk_UA.Components.Lexing;
+using Pero.Languages.Uk_UA.Configuration;
 
 namespace Pero.Languages.Uk_UA.Components.Segmentation.Rules;
 
-public class AbbreviationBoundaryRule : ISentenceBoundaryRule
+/// <summary>
+/// Ukrainian sentence boundary disambiguator preventing erroneous breaks after initials,
+/// composite abbreviations (e.g., "і т. д.", "с.-г."), titles, measurement units, and embedded parentheticals.
+/// </summary>
+public sealed class AbbreviationBoundaryRule : ISentenceBoundaryRule
 {
-	public SentenceBoundaryDecision Check(IReadOnlyList<Token> context, int currentIndex, ISegmentationProfile profile)
-	{
-		var terminator = context[currentIndex].Text;
-		if (terminator != ".") return SentenceBoundaryDecision.Pass;
+    private readonly IUkrainianSegmentationProfile _profile;
 
-		var (prev, prevIndex) = context.GetPreviousSignificantWithIndex(currentIndex);
-		var (effectivePrev, effectivePrevIndex) = ResolveEffectivePreviousToken(context, prev, prevIndex, profile);
-		var next = context.GetNextSignificant(currentIndex);
+    public AbbreviationBoundaryRule(IUkrainianSegmentationProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _profile = profile;
+    }
 
-		if (effectivePrev == null) return SentenceBoundaryDecision.Break;
-		if (next.IsLowerCase()) return SentenceBoundaryDecision.DoNotBreak;
+    public SentenceBoundaryDecision Check(IReadOnlyList<Token> tokens, int currentIndex)
+    {
+        if (tokens[currentIndex].Text != ".")
+            return SentenceBoundaryDecision.Pass;
 
-		var textLower = effectivePrev.Text.ToLowerInvariant();
-		var (wordBefore, _) = context.GetPreviousSignificantWithIndex(effectivePrevIndex);
+        var (prev, prevIndex) = tokens.GetPreviousSignificantWithIndex(currentIndex);
+        var (effectivePrev, effectivePrevIndex) = ResolveEffectivePreviousToken(tokens, prev, prevIndex);
+        Token? next = tokens.GetNextSignificant(currentIndex);
 
-		bool hasNumberBefore = wordBefore.IsNumber();
-		bool hasSymbolBefore = wordBefore != null && (wordBefore.Type == TokenType.Symbol || wordBefore.Text == "/" || wordBefore.Text == "-" || wordBefore.Text == "°");
+        if (effectivePrev is null)
+            return SentenceBoundaryDecision.Break;
 
-		if (IsCompositeAbbreviation(context, effectivePrevIndex, textLower, profile))
-		{
-			return next.IsCapitalized() ? SentenceBoundaryDecision.Break : SentenceBoundaryDecision.DoNotBreak;
-		}
+        Token? nextAfterClosing = tokens.GetNextSignificantSkippingClosing(currentIndex, _profile.ClosingQuotes);
+        if (nextAfterClosing.IsLowerCase())
+            return SentenceBoundaryDecision.DoNotBreak;
 
-		bool isStructural = profile.StructuralAbbreviations.Contains(textLower);
-		bool isTitle = profile.TitleAbbreviations.Contains(textLower);
-		bool isUnit = profile.UnitAbbreviations.Contains(textLower);
-		bool isInitial = effectivePrev.IsInitial();
+        string textLower = effectivePrev.Text.ToLower(UkrainianLexer.UkCulture);
+        if (IsCompositeAbbreviation(tokens, effectivePrevIndex, textLower))
+            return next.IsCapitalized() ? SentenceBoundaryDecision.Break : SentenceBoundaryDecision.DoNotBreak;
 
-		if (isInitial && (hasSymbolBefore || hasNumberBefore))
-		{
-			isInitial = false;
-			isUnit = true;
-		}
+        return EvaluateAbbreviationCategory(tokens, currentIndex, prev, effectivePrev, effectivePrevIndex, textLower, next);
+    }
 
-		if (isStructural && isUnit)
-		{
-			if (hasNumberBefore || hasSymbolBefore) isStructural = false;
-			else isUnit = false;
-		}
-		else if (isStructural && hasSymbolBefore)
-		{
-			isStructural = false;
-			isUnit = true;
-		}
+    private SentenceBoundaryDecision EvaluateAbbreviationCategory(
+        IReadOnlyList<Token> tokens,
+        int dotIndex,
+        Token? immediatePrev,
+        Token effectivePrev,
+        int effectivePrevIndex,
+        string textLower,
+        Token? next)
+    {
+        var (wordBefore, _) = tokens.GetPreviousSignificantWithIndex(effectivePrevIndex);
+        bool hasNumberOrSymbolBefore = IsNumberOrUnitPrefix(wordBefore);
 
-		if (isInitial)
-		{
-			if (next.IsInitial()) return SentenceBoundaryDecision.DoNotBreak;
+        bool isInitial = effectivePrev.IsInitial() && !hasNumberOrSymbolBefore;
+        bool isStructural = _profile.StructuralAbbreviations.Contains(textLower);
+        bool isTitle = _profile.TitleAbbreviations.Contains(textLower);
+        bool isUnit = _profile.UnitAbbreviations.Contains(textLower) || (effectivePrev.IsInitial() && hasNumberOrSymbolBefore);
 
-			if (next.IsCapitalized())
-			{
-				var actualNext = currentIndex + 1 < context.Count ? context[currentIndex + 1] : null;
-				if (actualNext?.Type != TokenType.Whitespace) return SentenceBoundaryDecision.DoNotBreak;
+        if (isStructural && hasNumberOrSymbolBefore)
+        {
+            isStructural = false;
+            isUnit = true;
+        }
+        else if (isStructural && isUnit)
+        {
+            isUnit = false;
+        }
 
-				if (IsEndOfSentenceInitials(context, effectivePrevIndex, profile)) return SentenceBoundaryDecision.Break;
-				return SentenceBoundaryDecision.DoNotBreak;
-			}
-		}
+        if (isInitial)
+            return EvaluateInitialBoundary(tokens, dotIndex, effectivePrevIndex, next);
 
-		if (isStructural || isTitle)
-		{
-			var realNext = context.GetNextSignificantSkippingQuotes(currentIndex, profile);
+        if (isStructural || isTitle)
+        {
+            SentenceBoundaryDecision structuralDecision = EvaluateStructuralOrTitleBoundary(tokens, dotIndex, next);
+            if (structuralDecision != SentenceBoundaryDecision.Pass)
+                return structuralDecision;
+        }
 
-			if (realNext.IsInternalPunctuation() || realNext.IsLowerCase()) return SentenceBoundaryDecision.DoNotBreak;
-			if (next.IsCapitalized() || next.IsNumber()) return SentenceBoundaryDecision.DoNotBreak;
-		}
+        if (isUnit)
+        {
+            SentenceBoundaryDecision unitDecision = EvaluateUnitBoundary(tokens, effectivePrevIndex, next);
+            if (unitDecision != SentenceBoundaryDecision.Pass)
+                return unitDecision;
+        }
 
-		if (isUnit)
-		{
-			if (IsDateSentenceStarter(context, effectivePrevIndex, profile)) return SentenceBoundaryDecision.DoNotBreak;
-			if (next.IsCapitalized()) return SentenceBoundaryDecision.Break;
-			if (next.IsNumber()) return SentenceBoundaryDecision.DoNotBreak;
-		}
+        if (immediatePrev.IsNumber())
+        {
+            if (next.IsNumber())
+                return SentenceBoundaryDecision.DoNotBreak;
+            if (next.IsCapitalized())
+                return SentenceBoundaryDecision.Break;
+        }
 
-		if (prev.IsNumber())
-		{
-			if (next.IsNumber()) return SentenceBoundaryDecision.DoNotBreak;
-			if (next.IsCapitalized()) return SentenceBoundaryDecision.Break;
-		}
+        return SentenceBoundaryDecision.Pass;
+    }
 
-		return SentenceBoundaryDecision.Pass;
-	}
+    private SentenceBoundaryDecision EvaluateInitialBoundary(
+        IReadOnlyList<Token> tokens,
+        int dotIndex,
+        int effectivePrevIndex,
+        Token? next)
+    {
+        if (next.IsInitial())
+            return SentenceBoundaryDecision.DoNotBreak;
 
-	private (Token? Token, int Index) ResolveEffectivePreviousToken(IReadOnlyList<Token> context, Token? prev, int prevIndex, ISegmentationProfile profile)
-	{
-		if (prev != null && profile.ClosingQuotes.Contains(prev.Text))
-		{
-			return context.GetPreviousSignificantWithIndex(prevIndex);
-		}
-		return (prev, prevIndex);
-	}
+        if (!next.IsCapitalized())
+            return SentenceBoundaryDecision.Pass;
 
-	private bool IsCompositeAbbreviation(IReadOnlyList<Token> context, int lastPartIndex, string lastPartText, ISegmentationProfile profile)
-	{
-		var (prevDot, dotIndex) = context.GetPreviousSignificantWithIndex(lastPartIndex);
-		if (prevDot?.Text == ".")
-		{
-			var (firstPart, _) = context.GetPreviousSignificantWithIndex(dotIndex);
-			if (firstPart != null && firstPart.Type == TokenType.Word)
-			{
-				string compositeKey = $"{firstPart.Text.ToLowerInvariant()}.{lastPartText}";
-				if (profile.StructuralAbbreviations.Contains(compositeKey)) return true;
-			}
-		}
-		return false;
-	}
+        Token? actualNext = dotIndex + 1 < tokens.Count ? tokens[dotIndex + 1] : null;
+        if (actualNext?.Kind != TokenKind.Whitespace)
+            return SentenceBoundaryDecision.DoNotBreak;
 
-	private bool IsEndOfSentenceInitials(IReadOnlyList<Token> context, int lastInitialIndex, ISegmentationProfile profile)
-	{
-		var (prevDot, pdIndex) = context.GetPreviousSignificantWithIndex(lastInitialIndex);
-		if (prevDot?.Text == ".")
-		{
-			var (firstInitial, fiIndex) = context.GetPreviousSignificantWithIndex(pdIndex);
-			if (firstInitial.IsInitial())
-			{
-				var (surname, sIndex) = context.GetPreviousSignificantWithIndex(fiIndex);
-				if (surname.IsCapitalized() && !surname.IsInitial())
-				{
-					var (beforeSurname, _) = context.GetPreviousSignificantWithIndex(sIndex);
-					bool isFirstWord = beforeSurname == null || (beforeSurname.Type == TokenType.Punctuation && profile.Terminators.Contains(beforeSurname.Text));
-					if (!isFirstWord) return true;
-				}
-			}
-		}
-		return false;
-	}
+        return IsEndOfSentenceInitials(tokens, effectivePrevIndex)
+            ? SentenceBoundaryDecision.Break
+            : SentenceBoundaryDecision.DoNotBreak;
+    }
 
-	private bool IsDateSentenceStarter(IReadOnlyList<Token> context, int abbrIndex, ISegmentationProfile profile)
-	{
-		var (valToken, valIndex) = context.GetPreviousSignificantWithIndex(abbrIndex);
-		if (valToken == null) return false;
+    private SentenceBoundaryDecision EvaluateStructuralOrTitleBoundary(
+        IReadOnlyList<Token> tokens,
+        int dotIndex,
+        Token? next)
+    {
+        Token? realNext = tokens.GetNextSignificantSkippingClosing(dotIndex, _profile.ClosingQuotes);
 
-		bool isNumberOrRoman = valToken.Type == TokenType.Number || valToken.IsCapitalized();
-		if (!isNumberOrRoman) return false;
+        if (realNext.IsInternalPunctuation() || realNext.IsLowerCase())
+            return SentenceBoundaryDecision.DoNotBreak;
 
-		var (prepToken, prepIndex) = context.GetPreviousSignificantWithIndex(valIndex);
-		if (prepToken == null || prepToken.Type != TokenType.Word) return false;
+        if (next.IsCapitalized() || next.IsNumber())
+            return SentenceBoundaryDecision.DoNotBreak;
 
-		if (!prepToken.IsCapitalized()) return false;
+        return SentenceBoundaryDecision.Pass;
+    }
 
-		var (beforePrep, _) = context.GetPreviousSignificantWithIndex(prepIndex);
-		if (beforePrep == null || (beforePrep.Type == TokenType.Punctuation && profile.Terminators.Contains(beforePrep.Text)))
-		{
-			return true;
-		}
+    private SentenceBoundaryDecision EvaluateUnitBoundary(
+        IReadOnlyList<Token> tokens,
+        int effectivePrevIndex,
+        Token? next)
+    {
+        if (IsDateSentenceStarter(tokens, effectivePrevIndex))
+            return SentenceBoundaryDecision.DoNotBreak;
 
-		return false;
-	}
+        if (next.IsCapitalized())
+            return SentenceBoundaryDecision.Break;
+
+        if (next.IsNumber())
+            return SentenceBoundaryDecision.DoNotBreak;
+
+        return SentenceBoundaryDecision.Pass;
+    }
+
+    private (Token? Token, int Index) ResolveEffectivePreviousToken(
+        IReadOnlyList<Token> tokens,
+        Token? prev,
+        int prevIndex)
+    {
+        if (prev is not null && _profile.ClosingQuotes.Contains(prev.Text))
+            return tokens.GetPreviousSignificantWithIndex(prevIndex);
+
+        return (prev, prevIndex);
+    }
+
+    private bool IsCompositeAbbreviation(IReadOnlyList<Token> tokens, int lastPartIndex, string lastPartText)
+    {
+        var (prevSep, sepIndex) = tokens.GetPreviousSignificantWithIndex(lastPartIndex);
+        if (prevSep is null)
+            return false;
+
+        if (prevSep.Text == "-")
+        {
+            var (prevDot, dotIndex) = tokens.GetPreviousSignificantWithIndex(sepIndex);
+            if (prevDot?.Text != ".")
+                return false;
+
+            var (firstPart, _) = tokens.GetPreviousSignificantWithIndex(dotIndex);
+            if (firstPart is { Kind: TokenKind.Word })
+            {
+                string hyphenCompositeKey = $"{firstPart.Text.ToLower(UkrainianLexer.UkCulture)}.-{lastPartText}";
+                return _profile.StructuralAbbreviations.Contains(hyphenCompositeKey);
+            }
+
+            return false;
+        }
+
+        if (prevSep.Text == ".")
+        {
+            var (firstPart, _) = tokens.GetPreviousSignificantWithIndex(sepIndex);
+            if (firstPart is { Kind: TokenKind.Word })
+            {
+                string compositeKey = $"{firstPart.Text.ToLower(UkrainianLexer.UkCulture)}.{lastPartText}";
+                return _profile.StructuralAbbreviations.Contains(compositeKey);
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsEndOfSentenceInitials(IReadOnlyList<Token> tokens, int lastInitialIndex)
+    {
+        var (prevDot, pdIndex) = tokens.GetPreviousSignificantWithIndex(lastInitialIndex);
+        if (prevDot?.Text != ".")
+            return false;
+
+        var (firstInitial, fiIndex) = tokens.GetPreviousSignificantWithIndex(pdIndex);
+        if (!firstInitial.IsInitial())
+            return false;
+
+        var (surname, sIndex) = tokens.GetPreviousSignificantWithIndex(fiIndex);
+        if (!surname.IsCapitalized() || surname.IsInitial())
+            return false;
+
+        var (beforeSurname, _) = tokens.GetPreviousSignificantWithIndex(sIndex);
+        bool isFirstWord = beforeSurname is null ||
+                           (beforeSurname.Kind == TokenKind.Punctuation && _profile.Terminators.Contains(beforeSurname.Text));
+
+        return !isFirstWord;
+    }
+
+    private bool IsDateSentenceStarter(IReadOnlyList<Token> tokens, int abbrIndex)
+    {
+        var (valToken, valIndex) = tokens.GetPreviousSignificantWithIndex(abbrIndex);
+        if (valToken is null || (valToken.Kind != TokenKind.Number && !valToken.IsCapitalized()))
+            return false;
+
+        var (prepToken, prepIndex) = tokens.GetPreviousSignificantWithIndex(valIndex);
+        if (prepToken is null || prepToken.Kind != TokenKind.Word || !prepToken.IsCapitalized())
+            return false;
+
+        var (beforePrep, _) = tokens.GetPreviousSignificantWithIndex(prepIndex);
+        return beforePrep is null ||
+               (beforePrep.Kind == TokenKind.Punctuation && _profile.Terminators.Contains(beforePrep.Text));
+    }
+
+    private static bool IsNumberOrUnitPrefix(Token? wordBefore) =>
+        wordBefore.IsNumber() ||
+        (wordBefore is not null &&
+         (wordBefore.Kind == TokenKind.Symbol || wordBefore.Text is "/" or "-" or "°"));
 }

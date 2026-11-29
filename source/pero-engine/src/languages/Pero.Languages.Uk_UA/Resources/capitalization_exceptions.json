@@ -1,0 +1,11 @@
+{
+  "brandAndTechnicalExceptions": [
+    "iPhone", "iPad", "iPod", "iMac", "iOS", "iPadOS", "macOS", "watchOS", "tvOS", "visionOS",
+    "eBay", "eGov", "eHealth", "eSports", "pH",
+    "GitHub", "GitLab", "BitBucket", "TypeScript", "JavaScript", "PowerShell", "GraphQL",
+    "PostgreSQL", "MySQL", "MongoDB", "ClickHouse", "YouTube", "TikTok", "WhatsApp",
+    "WordPress", "LinkedIn", "OpenAI", "ChatGPT", "DeepSeek", "YouControl",
+    "ПриватБанк", "МоноБанк", "ОщадБанк", "УкрПошта", "НоваПошта", "УкрЗалізниця",
+    "КиївСтар", "ВодаФон"
+  ]
+}

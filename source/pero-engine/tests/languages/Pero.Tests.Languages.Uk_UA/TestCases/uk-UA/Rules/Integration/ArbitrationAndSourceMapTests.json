@@ -1,0 +1,103 @@
+{
+  "description": "End-to-end arbitration priority and lossless SourceMap coordinate projection tests.",
+  "cases": [
+    {
+      "name": "Arbiter: SpacingCamelCase beats SpellingError and CaseMixed",
+      "text": "Це маленькаЛітера тут.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_SPACING_CAMEL_CASE",
+          "category": "Spacing",
+          "severity": "Warning",
+          "original": "маленькаЛітера",
+          "start": 3,
+          "length": 14,
+          "fixes": [
+            {
+              "kind": "Split",
+              "replacementText": "маленька літера"
+            }
+          ],
+          "expectedTextAfterTopFix": "Це маленька літера тут."
+        }
+      ]
+    },
+    {
+      "name": "Arbiter: ArtifactHomoglyph beats SpellingError",
+      "text": "Це прaво людини.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_ARTIFACT_HOMOGLYPH",
+          "category": "Artifact",
+          "severity": "Warning",
+          "original": "прaво",
+          "start": 3,
+          "length": 5,
+          "fixes": [
+            {
+              "kind": "Replace",
+              "replacementText": "право"
+            }
+          ],
+          "expectedTextAfterTopFix": "Це право людини."
+        }
+      ]
+    },
+    {
+      "name": "SourceMap: Leading BOM, interior SHY, and trailing ZWSP project typo to exact raw span",
+      "text": "﻿Пр­ивті, світ​!",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_SPELLING_ERROR",
+          "category": "Spelling",
+          "severity": "Error",
+          "original": "Пр­ивті",
+          "start": 1,
+          "length": 7,
+          "fixes": [
+            {
+              "kind": "Replace",
+              "replacementText": "Привіт",
+              "maxRank": 0
+            }
+          ],
+          "expectedTextAfterTopFix": "﻿Привіт, світ​!"
+        }
+      ]
+    },
+    {
+      "name": "SourceMap: NBSP before comma preserves exact NBSP in OriginalText and quick-fix",
+      "text": "﻿Привіт ,  світ​!",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_PUNCT_SPACE_BEFORE",
+          "category": "Punctuation",
+          "severity": "Warning",
+          "original": "Привіт ,",
+          "start": 1,
+          "length": 8,
+          "fixes": [
+            {
+              "kind": "Replace",
+              "replacementText": "Привіт,"
+            }
+          ]
+        },
+        {
+          "ruleId": "UK_UA_SPACING_MULTIPLE_SPACES",
+          "category": "Spacing",
+          "severity": "Warning",
+          "original": "  ",
+          "start": 9,
+          "length": 2,
+          "fixes": [
+            {
+              "kind": "Replace",
+              "replacementText": " "
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

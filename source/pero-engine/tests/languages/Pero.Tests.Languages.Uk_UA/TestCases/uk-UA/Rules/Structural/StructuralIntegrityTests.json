@@ -1,0 +1,51 @@
+{
+  "description": "Golden suite for paragraph-scoped StructuralIntegrityAnalyzer covering Defect 08 multi-sentence quotes, unmatched closers, and Delete fixes.",
+  "cases": [
+    {
+      "name": "POS: Unmatched open parenthesis emits Delete fix",
+      "text": "Привіт (світ.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_STRUCTURAL_UNMATCHED_OPEN", "category": "Typography", "severity": "Warning", "original": "(", "start": 7, "length": 1, "args": { "char": "(" }, "fixes": [{ "kind": "Delete", "replacementText": "", "displayLabelKey": "fix.delete_symbol" }], "expectedTextAfterTopFix": "Привіт світ." }
+      ]
+    },
+    {
+      "name": "POS: Defect 08 unmatched closing bracket detected with Delete fix",
+      "text": "Привіт) світ.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_STRUCTURAL_UNMATCHED_CLOSE", "category": "Typography", "severity": "Warning", "original": ")", "start": 6, "length": 1, "args": { "char": ")" }, "fixes": [{ "kind": "Delete", "replacementText": "", "displayLabelKey": "fix.delete_symbol" }], "expectedTextAfterTopFix": "Привіт світ." }
+      ]
+    },
+    {
+      "name": "POS: Nested unmatched bracket inside valid outer parentheses",
+      "text": "Привіт ([світ).",
+      "diagnostics": [
+        { "ruleId": "UK_UA_STRUCTURAL_UNMATCHED_OPEN", "category": "Typography", "severity": "Warning", "original": "[", "start": 8, "length": 1, "args": { "char": "[" }, "fixes": [{ "kind": "Delete", "displayLabelKey": "fix.delete_symbol" }], "expectedTextAfterTopFix": "Привіт (світ)." }
+      ]
+    },
+    {
+      "name": "POS: Unpaired straight double quote offers replacement and delete",
+      "text": "Він сказав: \"Привіт.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_STRUCTURAL_UNPAIRED_QUOTE", "category": "Typography", "severity": "Warning", "original": "\"", "start": 12, "length": 1, "args": { "char": "\"" }, "exactFixes": true, "fixes": [{ "kind": "Replace", "replacementText": "«" }, { "kind": "Delete", "displayLabelKey": "fix.delete_symbol" }], "expectedTextAfterTopFix": "Він сказав: «Привіт." }
+      ]
+    },
+    {
+      "name": "POS: Multi-paragraph boundary isolates unclosed brackets per paragraph",
+      "text": "Перший (абзац.\n\nДругий абзац).",
+      "diagnostics": [
+        { "ruleId": "UK_UA_STRUCTURAL_UNMATCHED_OPEN", "original": "(", "start": 7, "length": 1, "args": { "char": "(" } },
+        { "ruleId": "UK_UA_STRUCTURAL_UNMATCHED_CLOSE", "original": ")", "start": 28, "length": 1, "args": { "char": ")" } }
+      ]
+    },
+    {
+      "name": "NEG: Defect 08 multi-sentence quote within single paragraph is valid",
+      "text": "Він сказав: «Перше речення. Друге речення.»",
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Multi-sentence parenthetical block and Ukrainian low-high quotes",
+      "text": "Довідка (перше речення. Друге речення.) та «слово» і „текст“.",
+      "diagnostics": []
+    }
+  ]
+}

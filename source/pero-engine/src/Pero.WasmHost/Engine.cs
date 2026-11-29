@@ -1,88 +1,41 @@
-using Pero.Abstractions.Transport;
-using Pero.Kernel;
-using Pero.Kernel.Registry;
-using Pero.Languages.Uk_UA;
-using System.Diagnostics;
 using System.Runtime.InteropServices.JavaScript;
-using System.Text.Json;
+using Pero.Host.Json;
 
 namespace Pero.WasmHost;
 
-public partial class Engine
+/// <summary>
+/// WebAssembly JSExport shim forwarding browser worker calls directly into <see cref="JsonEngineHost"/>.
+/// Preserves exact JSInterop exports expected by <c>WasmLoader.ts</c>.
+/// </summary>
+public static partial class Engine
 {
-	private static Analyzer _analyzer = null!;
-	private static bool _isInitialized = false;
+    private static readonly JsonEngineHost _host = new();
 
-	private static void Initialize()
-	{
-		var registry = new LanguageRegistry();
+    [JSExport]
+    public static Task<string> InitializeAsync(string? optionsJson = null) =>
+        _host.InitializeAsync(optionsJson);
 
-		registry.Register(new UkrainianLanguageModule());
+    [JSExport]
+    public static void SetDebugLogging(bool enabled) =>
+        _host.SetDebugLogging(enabled);
 
-		_analyzer = new Analyzer(registry);
-		_isInitialized = true;
-	}
+    [JSExport]
+    public static string Analyze(string requestJson) =>
+        _host.Analyze(requestJson);
 
-	[JSExport]
-	public static string Process(string jsonRequest)
-	{
-		if (_isInitialized == false)
-		{
-			Initialize();
-		}
+    [JSExport]
+    public static string Inspect(string requestJson) =>
+        _host.Inspect(requestJson);
 
-		var stopwatch = Stopwatch.StartNew();
+    [JSExport]
+    public static string LookupWord(string requestJson) =>
+        _host.LookupWord(requestJson);
 
-		try
-		{
-			if (string.IsNullOrWhiteSpace(jsonRequest))
-			{
-				return CreateErrorResponse("Empty request");
-			}
+    [JSExport]
+    public static string GetCatalog() =>
+        _host.GetCatalog();
 
-			var request = JsonSerializer.Deserialize(
-				jsonRequest,
-				PeroJsonContext.Default.AnalysisRequest
-			);
-
-			if (request == null)
-			{
-				return CreateErrorResponse("Invalid JSON");
-			}
-
-			var issues = _analyzer.Analyze(
-				request.Text,
-				request.LanguageCode,
-				enableTelemetry: true,
-				disabledRules: request.DisabledRules
-				);
-
-			var response = new AnalysisResponse
-			{
-				RequestId = request.RequestId,
-				IsSuccess = true,
-				Issues = issues.ToList()
-			};
-
-			stopwatch.Stop();
-			response.ProcessingTimeMs = stopwatch.Elapsed.TotalMilliseconds;
-
-			return JsonSerializer.Serialize(response, PeroJsonContext.Default.AnalysisResponse);
-		}
-		catch (Exception ex)
-		{
-			return CreateErrorResponse(ex.Message);
-		}
-	}
-
-	private static string CreateErrorResponse(string message)
-	{
-		var error = new AnalysisResponse
-		{
-			RequestId = "error",
-			IsSuccess = false,
-			ErrorMessage = message
-		};
-		return JsonSerializer.Serialize(error, PeroJsonContext.Default.AnalysisResponse);
-	}
+    [JSExport]
+    public static string UpdateUserLexicon(string requestJson) =>
+        _host.UpdateUserLexicon(requestJson);
 }

@@ -1,0 +1,49 @@
+{
+  "minUnconditionalLayoutLength": 4,
+  "minContextualLayoutLength": 3,
+  "homoglyphMap": {
+    "a": "а", "o": "о", "e": "е", "i": "і", "p": "р", "c": "с", "x": "х", "y": "у",
+    "A": "А", "O": "О", "E": "Е", "I": "І", "P": "Р", "C": "С", "X": "Х", "Y": "У",
+    "B": "В", "H": "Н", "K": "К", "M": "М", "T": "Т"
+  },
+  "layoutMap": {
+    "q": "й", "w": "ц", "e": "у", "r": "к", "t": "е", "y": "н", "u": "г", "i": "ш", "o": "щ", "p": "з", "[": "х", "]": "ї",
+    "a": "ф", "s": "і", "d": "в", "f": "а", "g": "п", "h": "р", "j": "о", "k": "л", "l": "д", ";": "ж", "'": "є",
+    "z": "я", "x": "ч", "c": "с", "v": "м", "b": "и", "n": "т", "m": "ь", ",": "б", ".": "ю",
+    "Q": "Й", "W": "Ц", "E": "У", "R": "К", "T": "Е", "Y": "Н", "U": "Г", "I": "Ш", "O": "Щ", "P": "З", "{": "Х", "}": "Ї",
+    "A": "Ф", "S": "І", "D": "В", "F": "А", "G": "П", "H": "Р", "J": "О", "K": "Л", "L": "Д", ":": "Ж", "\"": "Є",
+    "Z": "Я", "X": "Ч", "C": "С", "V": "М", "B": "И", "N": "Т", "M": "Ь", "<": "Б", ">": "Ю"
+  },
+  "ocrDigitMap": {
+    "0": { "lower": "о", "upper": "О" },
+    "3": { "lower": "з", "upper": "З" },
+    "4": { "lower": "ч", "upper": "Ч" },
+    "6": { "lower": "б", "upper": "Б" },
+    "8": { "lower": "в", "upper": "В" }
+  },
+  "ambiguousOneReplacements": [ "і", "л" ],
+  "latinExclusionWords": [
+    "a", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it",
+    "me", "my", "no", "of", "on", "or", "ru", "so", "to", "uk", "up", "us", "vs",
+    "we", "ua", "eu", "id", "io", "ui", "ux", "db", "os", "ci", "cd", "pr", "mr",
+    "all", "and", "any", "api", "app", "are", "bad", "big", "bin", "bit", "bug",
+    "but", "can", "cat", "cpu", "css", "day", "dev", "did", "dir", "dns", "doc",
+    "dom", "dto", "end", "env", "for", "get", "git", "gpu", "had", "has", "her",
+    "him", "his", "how", "ide", "int", "its", "job", "key", "lab", "let", "lib",
+    "log", "man", "map", "max", "may", "min", "mix", "net", "new", "not", "now",
+    "num", "obj", "old", "one", "ops", "out", "own", "pdf", "php", "put", "ram",
+    "raw", "red", "run", "sdk", "see", "set", "she", "sql", "src", "str", "sub",
+    "sum", "tab", "tag", "tax", "the", "too", "top", "try", "two", "uri", "url",
+    "use", "var", "way", "web", "who", "why", "win", "xml", "yes", "yet", "you",
+    "zip", "code", "data", "file", "form", "from", "have", "here", "home", "http",
+    "info", "into", "java", "json", "just", "keep", "know", "last", "like", "link",
+    "list", "load", "lock", "look", "main", "make", "more", "most", "move", "name",
+    "need", "next", "node", "none", "null", "only", "open", "over", "page", "part",
+    "pass", "path", "plan", "play", "port", "post", "push", "read", "real", "root",
+    "rule", "rust", "same", "save", "send", "show", "side", "sign", "size", "some",
+    "sort", "span", "stop", "such", "sure", "sync", "take", "task", "team", "test",
+    "text", "than", "that", "them", "then", "they", "this", "time", "tree", "true",
+    "type", "unit", "user", "void", "wait", "want", "what", "when", "will", "with",
+    "word", "work", "yaml", "year", "your", "zero", "zoom"
+  ]
+}

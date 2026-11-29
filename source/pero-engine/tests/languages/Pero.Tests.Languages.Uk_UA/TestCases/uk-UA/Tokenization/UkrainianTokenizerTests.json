@@ -1,293 +1,71 @@
-﻿{
-  "description": "Targeted tests for the UkrainianTokenizer. Validates apostrophe handling, hyphenation splits, locale-specific normalization, and Ukrainian typography marks.",
+{
+  "description": "Tests for UkrainianLexer validating internal apostrophes, hyphen separation prior to CompoundResolver, Ukrainian typography marks, casing traits, and dangling quotes.",
   "cases": [
     {
       "name": "Apostrophes Inside Words",
       "input": "М'яч та комп’ютер",
       "expected": [
-        {
-          "text": "М'яч",
-          "normalizedText": "м'яч",
-          "type": "Word",
-          "start": 0,
-          "end": 4
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 4,
-          "end": 5
-        },
-        {
-          "text": "та",
-          "normalizedText": "та",
-          "type": "Word",
-          "start": 5,
-          "end": 7
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 7,
-          "end": 8
-        },
-        {
-          "text": "комп’ютер",
-          "normalizedText": "комп’ютер",
-          "type": "Word",
-          "start": 8,
-          "end": 17
-        }
+        { "text": "М'яч", "normalizedText": "м'яч", "kind": "Word", "requiredTraits": ["StartsUpper", "ContainsCyrillic", "ContainsApostrophe"], "start": 0, "length": 4 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 4, "length": 1 },
+        { "text": "та", "normalizedText": "та", "kind": "Word", "requiredTraits": ["AllLower", "ContainsCyrillic"], "start": 5, "length": 2 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 7, "length": 1 },
+        { "text": "комп’ютер", "normalizedText": "комп’ютер", "kind": "Word", "requiredTraits": ["AllLower", "ContainsCyrillic", "ContainsApostrophe"], "start": 8, "length": 9 }
       ]
     },
     {
-      "name": "Hyphenated Words Split",
+      "name": "Raw Lexer Splits Hyphen Before CompoundResolutionStage",
       "input": "Будь-ласка",
       "expected": [
-        {
-          "text": "Будь",
-          "normalizedText": "будь",
-          "type": "Word",
-          "start": 0,
-          "end": 4
-        },
-        {
-          "text": "-",
-          "normalizedText": "-",
-          "type": "Punctuation",
-          "start": 4,
-          "end": 5
-        },
-        {
-          "text": "ласка",
-          "normalizedText": "ласка",
-          "type": "Word",
-          "start": 5,
-          "end": 10
-        }
+        { "text": "Будь", "normalizedText": "будь", "kind": "Word", "requiredTraits": ["StartsUpper", "AdjacentToNext"], "start": 0, "length": 4 },
+        { "text": "-", "normalizedText": "-", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious", "AdjacentToNext"], "start": 4, "length": 1 },
+        { "text": "ласка", "normalizedText": "ласка", "kind": "Word", "requiredTraits": ["AllLower", "AdjacentToPrevious"], "start": 5, "length": 5 }
       ]
     },
     {
       "name": "Ukrainian Typography Marks",
       "input": "«Слово» — це сила; „текст“ – також.",
       "expected": [
-        {
-          "text": "«",
-          "normalizedText": "«",
-          "type": "Punctuation",
-          "start": 0,
-          "end": 1
-        },
-        {
-          "text": "Слово",
-          "normalizedText": "слово",
-          "type": "Word",
-          "start": 1,
-          "end": 6
-        },
-        {
-          "text": "»",
-          "normalizedText": "»",
-          "type": "Punctuation",
-          "start": 6,
-          "end": 7
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 7,
-          "end": 8
-        },
-        {
-          "text": "—",
-          "normalizedText": "—",
-          "type": "Punctuation",
-          "start": 8,
-          "end": 9
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 9,
-          "end": 10
-        },
-        {
-          "text": "це",
-          "normalizedText": "це",
-          "type": "Word",
-          "start": 10,
-          "end": 12
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 12,
-          "end": 13
-        },
-        {
-          "text": "сила",
-          "normalizedText": "сила",
-          "type": "Word",
-          "start": 13,
-          "end": 17
-        },
-        {
-          "text": ";",
-          "normalizedText": ";",
-          "type": "Punctuation",
-          "start": 17,
-          "end": 18
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 18,
-          "end": 19
-        },
-        {
-          "text": "„",
-          "normalizedText": "„",
-          "type": "Punctuation",
-          "start": 19,
-          "end": 20
-        },
-        {
-          "text": "текст",
-          "normalizedText": "текст",
-          "type": "Word",
-          "start": 20,
-          "end": 25
-        },
-        {
-          "text": "“",
-          "normalizedText": "“",
-          "type": "Punctuation",
-          "start": 25,
-          "end": 26
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 26,
-          "end": 27
-        },
-        {
-          "text": "–",
-          "normalizedText": "–",
-          "type": "Punctuation",
-          "start": 27,
-          "end": 28
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 28,
-          "end": 29
-        },
-        {
-          "text": "також",
-          "normalizedText": "також",
-          "type": "Word",
-          "start": 29,
-          "end": 34
-        },
-        {
-          "text": ".",
-          "normalizedText": ".",
-          "type": "Punctuation",
-          "start": 34,
-          "end": 35
-        }
+        { "text": "«", "normalizedText": "«", "kind": "Punctuation", "start": 0, "length": 1 },
+        { "text": "Слово", "normalizedText": "слово", "kind": "Word", "start": 1, "length": 5 },
+        { "text": "»", "normalizedText": "»", "kind": "Punctuation", "start": 6, "length": 1 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 7, "length": 1 },
+        { "text": "—", "normalizedText": "—", "kind": "Punctuation", "start": 8, "length": 1 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 9, "length": 1 },
+        { "text": "це", "normalizedText": "це", "kind": "Word", "start": 10, "length": 2 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 12, "length": 1 },
+        { "text": "сила", "normalizedText": "сила", "kind": "Word", "start": 13, "length": 4 },
+        { "text": ";", "normalizedText": ";", "kind": "Punctuation", "start": 17, "length": 1 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 18, "length": 1 },
+        { "text": "„", "normalizedText": "„", "kind": "Punctuation", "start": 19, "length": 1 },
+        { "text": "текст", "normalizedText": "текст", "kind": "Word", "start": 20, "length": 5 },
+        { "text": "“", "normalizedText": "“", "kind": "Punctuation", "start": 25, "length": 1 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 26, "length": 1 },
+        { "text": "–", "normalizedText": "–", "kind": "Punctuation", "start": 27, "length": 1 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 28, "length": 1 },
+        { "text": "також", "normalizedText": "також", "kind": "Word", "start": 29, "length": 5 },
+        { "text": ".", "normalizedText": ".", "kind": "Punctuation", "start": 34, "length": 1 }
       ]
     },
     {
-      "name": "Specific Ukrainian Letters Normalization",
+      "name": "Specific Ukrainian Letters Culture Normalization",
       "input": "ҐУДЗИК ЄНОТ ЇЖАК ІНДИК",
       "expected": [
-        {
-          "text": "ҐУДЗИК",
-          "normalizedText": "ґудзик",
-          "type": "Word",
-          "start": 0,
-          "end": 6
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 6,
-          "end": 7
-        },
-        {
-          "text": "ЄНОТ",
-          "normalizedText": "єнот",
-          "type": "Word",
-          "start": 7,
-          "end": 11
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 11,
-          "end": 12
-        },
-        {
-          "text": "ЇЖАК",
-          "normalizedText": "їжак",
-          "type": "Word",
-          "start": 12,
-          "end": 16
-        },
-        {
-          "text": " ",
-          "normalizedText": " ",
-          "type": "Whitespace",
-          "start": 16,
-          "end": 17
-        },
-        {
-          "text": "ІНДИК",
-          "normalizedText": "індик",
-          "type": "Word",
-          "start": 17,
-          "end": 22
-        }
+        { "text": "ҐУДЗИК", "normalizedText": "ґудзик", "kind": "Word", "requiredTraits": ["AllUpper", "ContainsCyrillic"], "start": 0, "length": 6 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 6, "length": 1 },
+        { "text": "ЄНОТ", "normalizedText": "єнот", "kind": "Word", "requiredTraits": ["AllUpper", "ContainsCyrillic"], "start": 7, "length": 4 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 11, "length": 1 },
+        { "text": "ЇЖАК", "normalizedText": "їжак", "kind": "Word", "requiredTraits": ["AllUpper", "ContainsCyrillic"], "start": 12, "length": 4 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 16, "length": 1 },
+        { "text": "ІНДИК", "normalizedText": "індик", "kind": "Word", "requiredTraits": ["AllUpper", "ContainsCyrillic"], "start": 17, "length": 5 }
       ]
     },
     {
-      "name": "Edge Case: Dangling Apostrophes",
+      "name": "Edge Case: Dangling Single Quotes Remain Atomic Punctuation",
       "input": "'Слово'",
       "expected": [
-        {
-          "text": "'",
-          "normalizedText": "'",
-          "type": "Punctuation",
-          "start": 0,
-          "end": 1
-        },
-        {
-          "text": "Слово",
-          "normalizedText": "слово",
-          "type": "Word",
-          "start": 1,
-          "end": 6
-        },
-        {
-          "text": "'",
-          "normalizedText": "'",
-          "type": "Punctuation",
-          "start": 6,
-          "end": 7
-        }
+        { "text": "'", "normalizedText": "'", "kind": "Punctuation", "start": 0, "length": 1 },
+        { "text": "Слово", "normalizedText": "слово", "kind": "Word", "requiredTraits": ["StartsUpper"], "forbiddenTraits": ["ContainsApostrophe"], "start": 1, "length": 5 },
+        { "text": "'", "normalizedText": "'", "kind": "Punctuation", "start": 6, "length": 1 }
       ]
     }
   ]

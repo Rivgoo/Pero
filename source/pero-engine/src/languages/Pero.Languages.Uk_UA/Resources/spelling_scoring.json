@@ -1,0 +1,33 @@
+{
+  "weights": {
+    "alphaEdit": 1.00,
+    "alphaUnigram": 0.85,
+    "alphaBigram": 0.85,
+    "alphaTrigram": 1.25,
+    "alphaMorphology": 0.90,
+    "alphaSession": 0.80,
+    "alphaHeuristic": 0.55,
+    "maxUnigramBucket": 31.0,
+    "maxNgramByteScore": 255.0
+  },
+  "minCandidatesBeforeSymSpell": 3,
+  "minSplitWordLength": 4,
+  "fuzzyMaxResults": 5,
+  "fuzzyMaxInitialDistance": 2.0,
+  "fuzzyMaxNodesVisited": 35000,
+  "enableDeepFuzzyByDefault": true,
+  "homoglyphDirectEditCost": 0.05,
+  "homoglyphDirectConfidence": 0.95,
+  "apostropheHeuristicEditCost": 0.25,
+  "apostropheHeuristicConfidence": 0.90,
+  "consonantSimplificationEditCost": 0.35,
+  "consonantSimplificationConfidence": 0.85,
+  "prefixHeuristicEditCost": 0.35,
+  "prefixHeuristicConfidence": 0.85,
+  "ruleOfNineEditCost": 0.45,
+  "ruleOfNineConfidence": 0.70,
+  "surzhykSuffixEditCost": 0.45,
+  "surzhykSuffixConfidence": 0.80,
+  "verbEndingEditCost": 0.35,
+  "verbEndingConfidence": 0.85
+}

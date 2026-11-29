@@ -1,36 +1,44 @@
-﻿using System.Text;
+using System.Buffers;
+using System.Text;
 
 namespace Pero.Languages.Uk_UA.Tools.Console.Services.Typo.Strategies;
 
-public class ForeignWordStrategy : ITypoStrategy
+public sealed class ForeignWordStrategy : ITypoStrategy
 {
-	private static readonly char[] RuleOfNine = { 'д', 'т', 'з', 'с', 'ц', 'ч', 'ш', 'ж', 'р' };
+    private static readonly SearchValues<char> _ruleOfNine = SearchValues.Create("дтзсцчшжр");
 
-	public bool TryGenerate(string word, Random random, out string typo, out string category)
-	{
-		var possibilities = new List<(int Index, char Replacement)>();
+    public bool TryGenerate(string word, Random random, out string typo, out string category)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        ArgumentNullException.ThrowIfNull(random);
 
-		for (int i = 0; i < word.Length - 1; i++)
-		{
-			if (RuleOfNine.Contains(word[i]))
-			{
-				if (word[i + 1] == 'и') possibilities.Add((i + 1, 'і'));
-				else if (word[i + 1] == 'і') possibilities.Add((i + 1, 'и'));
-			}
-		}
+        var possibilities = new List<(int Index, char Replacement)>();
 
-		if (possibilities.Count > 0)
-		{
-			var choice = possibilities[random.Next(possibilities.Count)];
-			var sb = new StringBuilder(word);
-			sb[choice.Index] = choice.Replacement;
-			typo = sb.ToString();
-			category = "Rule of Nine Violation (Foreign Words)";
-			return true;
-		}
+        for (int i = 0; i < word.Length - 1; i++)
+        {
+            if (_ruleOfNine.Contains(word[i]))
+            {
+                if (word[i + 1] == 'и')
+                    possibilities.Add((i + 1, 'і'));
+                else if (word[i + 1] == 'і')
+                    possibilities.Add((i + 1, 'и'));
+            }
+        }
 
-		typo = string.Empty;
-		category = string.Empty;
-		return false;
-	}
+        if (possibilities.Count > 0)
+        {
+            (int index, char replacement) = possibilities[random.Next(possibilities.Count)];
+            var sb = new StringBuilder(word)
+            {
+                [index] = replacement
+            };
+            typo = sb.ToString();
+            category = "Rule of Nine Violation (Foreign Words)";
+            return true;
+        }
+
+        typo = string.Empty;
+        category = string.Empty;
+        return false;
+    }
 }

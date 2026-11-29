@@ -1,8 +1,10 @@
 :root {
   --pero-z-overlay: 9999;
   --pero-z-tooltip: 10000;
-  
+
   --pero-color-error: #ff4444;
+  --pero-color-warning: #f59e0b;
+  --pero-color-info: #60a5fa;
   --pero-color-bg: #202124;
   --pero-color-text-primary: #e8eaed;
   --pero-color-text-secondary: #bdc1c6;
@@ -10,6 +12,8 @@
   --pero-color-accent: #8ab4f8;
   --pero-color-pill-bg: #174ea6;
   --pero-color-pill-hover: #1a73e8;
+  --pero-color-delete-bg: #7f1d1d;
+  --pero-color-delete-hover: #991b1b;
   --pero-color-tooltip-reason: #303134;
 }
 
@@ -17,15 +21,31 @@
   position: absolute;
   pointer-events: none;
   color: transparent;
-  white-space: pre-wrap;
-  word-wrap: break-word;
   overflow: hidden;
   z-index: var(--pero-z-overlay);
   background: transparent;
+  box-sizing: border-box;
 }
 
 .pero-overlay__error {
   border-bottom: 2px solid var(--pero-color-error);
+}
+
+.pero-overlay__error--error {
+  border-bottom-color: var(--pero-color-error);
+}
+
+.pero-overlay__error--warning {
+  border-bottom-color: var(--pero-color-warning);
+}
+
+.pero-overlay__error--info {
+  border-bottom-color: var(--pero-color-info);
+}
+
+.pero-overlay__caret {
+  display: inline-block;
+  min-width: 2px;
 }
 
 .pero-tooltip {
@@ -38,10 +58,10 @@
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, sans-serif;
   font-size: 13px;
   line-height: 1.4;
-  min-width: 180px;
-  max-width: 320px;
+  min-width: 200px;
+  max-width: 340px;
   width: max-content;
-  padding: 8px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   opacity: 0;
@@ -61,7 +81,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: -4px;
+  margin-bottom: -2px;
 }
 
 .pero-tooltip__brand {
@@ -98,9 +118,9 @@
 
 .pero-tooltip__title {
   margin-top: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--pero-color-text-muted);
+  color: var(--pero-color-text-primary);
   margin-bottom: 7px;
 }
 
@@ -138,4 +158,36 @@
 
 .pero-tooltip__suggestion:hover {
   background: var(--pero-color-pill-hover);
+}
+
+.pero-tooltip__suggestion--delete {
+  background: var(--pero-color-delete-bg);
+}
+
+.pero-tooltip__suggestion--delete:hover {
+  background: var(--pero-color-delete-hover);
+}
+
+.pero-tooltip__actions {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+}
+
+.pero-tooltip__lexicon-btn {
+  background: transparent;
+  border: 1px solid rgba(138, 180, 248, 0.35);
+  color: var(--pero-color-accent);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.pero-tooltip__lexicon-btn:hover {
+  background: rgba(138, 180, 248, 0.12);
+  border-color: var(--pero-color-accent);
 }

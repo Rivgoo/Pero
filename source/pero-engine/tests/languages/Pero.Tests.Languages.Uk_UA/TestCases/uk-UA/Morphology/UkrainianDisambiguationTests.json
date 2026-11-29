@@ -1,0 +1,11 @@
+{
+  "description": "Contextual morphological disambiguation verification against live Ukrainian VESUM FST.",
+  "cases": [
+    { "name": "Preposition 'до' forces Genitive on ambiguous noun", "input": "Іду до школи.", "targetWord": "школи", "expectedPos": "Noun", "expectedCase": "Genitive", "expectedNumber": "Singular", "expectedGender": "Feminine" },
+    { "name": "Preposition 'у' forces Locative over Dative", "input": "Сиджу у школі.", "targetWord": "школі", "expectedPos": "Noun", "expectedCase": "Locative", "expectedNumber": "Singular", "expectedGender": "Feminine" },
+    { "name": "Preposition 'під' resolves Instrumental", "input": "Кіт під столом.", "targetWord": "столом", "expectedPos": "Noun", "expectedCase": "Instrumental", "expectedNumber": "Singular", "expectedGender": "Masculine" },
+    { "name": "Preposition 'на' selects Locative on noun", "input": "Книга на столі.", "targetWord": "столі", "expectedPos": "Noun", "expectedCase": "Locative", "expectedNumber": "Singular", "expectedGender": "Masculine" },
+    { "name": "Adjective-Noun agreement selects Genitive Singular Neuter", "input": "Центр великого міста.", "targetWord": "міста", "expectedPos": "Noun", "expectedCase": "Genitive", "expectedNumber": "Singular", "expectedGender": "Neuter" },
+    { "name": "Adjective-Noun agreement selects Genitive Plural", "input": "Будівництво нових будинків.", "targetWord": "будинків", "expectedPos": "Noun", "expectedCase": "Genitive", "expectedNumber": "Plural", "expectedGender": "None" }
+  ]
+}

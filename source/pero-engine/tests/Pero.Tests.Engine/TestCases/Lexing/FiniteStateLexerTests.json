@@ -1,0 +1,116 @@
+{
+  "description": "Exhaustive tests for FiniteStateLexer covering grouped punctuation runs, atomic quotes/brackets, NewLine tokens, surrogates, and TokenTraits.",
+  "cases": [
+    {
+      "name": "Standard Sentence",
+      "input": "Hello, world!",
+      "expected": [
+        { "text": "Hello", "normalizedText": "hello", "kind": "Word", "entityKind": "None", "requiredTraits": ["StartsUpper", "ContainsLatin", "AdjacentToNext"], "start": 0, "length": 5 },
+        { "text": ",", "normalizedText": ",", "kind": "Punctuation", "entityKind": "None", "requiredTraits": ["AdjacentToPrevious"], "start": 5, "length": 1 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "entityKind": "None", "start": 6, "length": 1 },
+        { "text": "world", "normalizedText": "world", "kind": "Word", "entityKind": "None", "requiredTraits": ["AllLower", "ContainsLatin", "AdjacentToNext"], "start": 7, "length": 5 },
+        { "text": "!", "normalizedText": "!", "kind": "Punctuation", "entityKind": "None", "requiredTraits": ["AdjacentToPrevious"], "start": 12, "length": 1 }
+      ]
+    },
+    {
+      "name": "Math and Currency Symbols",
+      "input": "$+<=>^|~",
+      "expected": [
+        { "text": "$", "normalizedText": "$", "kind": "Symbol", "start": 0, "length": 1 },
+        { "text": "+", "normalizedText": "+", "kind": "Symbol", "start": 1, "length": 1 },
+        { "text": "<", "normalizedText": "<", "kind": "Symbol", "start": 2, "length": 1 },
+        { "text": "=", "normalizedText": "=", "kind": "Symbol", "start": 3, "length": 1 },
+        { "text": ">", "normalizedText": ">", "kind": "Symbol", "start": 4, "length": 1 },
+        { "text": "^", "normalizedText": "^", "kind": "Symbol", "start": 5, "length": 1 },
+        { "text": "|", "normalizedText": "|", "kind": "Symbol", "start": 6, "length": 1 },
+        { "text": "~", "normalizedText": "~", "kind": "Symbol", "start": 7, "length": 1 }
+      ]
+    },
+    {
+      "name": "Number Grouping",
+      "input": "Item 42.",
+      "expected": [
+        { "text": "Item", "normalizedText": "item", "kind": "Word", "requiredTraits": ["StartsUpper"], "start": 0, "length": 4 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 4, "length": 1 },
+        { "text": "42", "normalizedText": "42", "kind": "Number", "requiredTraits": ["ContainsDigits", "AdjacentToNext"], "start": 5, "length": 2 },
+        { "text": ".", "normalizedText": ".", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious"], "start": 7, "length": 1 }
+      ]
+    },
+    {
+      "name": "Grouped Dot Runs (Ellipsis & Overextended Dots)",
+      "input": "Wait....",
+      "expected": [
+        { "text": "Wait", "normalizedText": "wait", "kind": "Word", "requiredTraits": ["AdjacentToNext"], "start": 0, "length": 4 },
+        { "text": "....", "normalizedText": "....", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious"], "start": 4, "length": 4 }
+      ]
+    },
+    {
+      "name": "Grouped Exclamation Question and Multi-Hyphen Runs",
+      "input": "Що?! Дійсно!!! Ну--ж бо---так.",
+      "expected": [
+        { "text": "Що", "normalizedText": "що", "kind": "Word", "requiredTraits": ["StartsUpper", "ContainsCyrillic", "AdjacentToNext"], "start": 0, "length": 2 },
+        { "text": "?!", "normalizedText": "?!", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious"], "start": 2, "length": 2 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 4, "length": 1 },
+        { "text": "Дійсно", "normalizedText": "дійсно", "kind": "Word", "requiredTraits": ["StartsUpper", "AdjacentToNext"], "start": 5, "length": 6 },
+        { "text": "!!!", "normalizedText": "!!!", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious"], "start": 11, "length": 3 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 14, "length": 1 },
+        { "text": "Ну", "normalizedText": "ну", "kind": "Word", "requiredTraits": ["StartsUpper", "AdjacentToNext"], "start": 15, "length": 2 },
+        { "text": "--", "normalizedText": "--", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious", "AdjacentToNext"], "start": 17, "length": 2 },
+        { "text": "ж", "normalizedText": "ж", "kind": "Word", "requiredTraits": ["AllLower", "AdjacentToPrevious"], "start": 19, "length": 1 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 20, "length": 1 },
+        { "text": "бо", "normalizedText": "бо", "kind": "Word", "requiredTraits": ["AllLower", "AdjacentToNext"], "start": 21, "length": 2 },
+        { "text": "---", "normalizedText": "---", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious", "AdjacentToNext"], "start": 23, "length": 3 },
+        { "text": "так", "normalizedText": "так", "kind": "Word", "requiredTraits": ["AllLower", "AdjacentToPrevious", "AdjacentToNext"], "start": 26, "length": 3 },
+        { "text": ".", "normalizedText": ".", "kind": "Punctuation", "requiredTraits": ["AdjacentToPrevious"], "start": 29, "length": 1 }
+      ]
+    },
+    {
+      "name": "Atomic Quotes And Brackets Are Never Grouped",
+      "input": "«(тест))»",
+      "expected": [
+        { "text": "«", "normalizedText": "«", "kind": "Punctuation", "start": 0, "length": 1 },
+        { "text": "(", "normalizedText": "(", "kind": "Punctuation", "start": 1, "length": 1 },
+        { "text": "тест", "normalizedText": "тест", "kind": "Word", "start": 2, "length": 4 },
+        { "text": ")", "normalizedText": ")", "kind": "Punctuation", "start": 6, "length": 1 },
+        { "text": ")", "normalizedText": ")", "kind": "Punctuation", "start": 7, "length": 1 },
+        { "text": "»", "normalizedText": "»", "kind": "Punctuation", "start": 8, "length": 1 }
+      ]
+    },
+    {
+      "name": "NewLine Tokenization Preserves CRLF LF and CR",
+      "input": "А\r\nБ\nВ\rГ",
+      "expected": [
+        { "text": "А", "normalizedText": "а", "kind": "Word", "start": 0, "length": 1 },
+        { "text": "\r\n", "normalizedText": "\r\n", "kind": "NewLine", "start": 1, "length": 2 },
+        { "text": "Б", "normalizedText": "б", "kind": "Word", "start": 3, "length": 1 },
+        { "text": "\n", "normalizedText": "\n", "kind": "NewLine", "start": 4, "length": 1 },
+        { "text": "В", "normalizedText": "в", "kind": "Word", "start": 5, "length": 1 },
+        { "text": "\r", "normalizedText": "\r", "kind": "NewLine", "start": 6, "length": 1 },
+        { "text": "Г", "normalizedText": "г", "kind": "Word", "start": 7, "length": 1 }
+      ]
+    },
+    {
+      "name": "Word Case Traits Classification",
+      "input": "пРИВІТ аБв ПРИВІТ привіт",
+      "expected": [
+        { "text": "пРИВІТ", "normalizedText": "привіт", "kind": "Word", "requiredTraits": ["InvertedCase", "ContainsCyrillic"], "forbiddenTraits": ["MixedCase", "AllUpper"], "start": 0, "length": 6 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 6, "length": 1 },
+        { "text": "аБв", "normalizedText": "абв", "kind": "Word", "requiredTraits": ["MixedCase", "ContainsCyrillic"], "forbiddenTraits": ["InvertedCase"], "start": 7, "length": 3 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 10, "length": 1 },
+        { "text": "ПРИВІТ", "normalizedText": "привіт", "kind": "Word", "requiredTraits": ["AllUpper", "StartsUpper"], "start": 11, "length": 6 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 17, "length": 1 },
+        { "text": "привіт", "normalizedText": "привіт", "kind": "Word", "requiredTraits": ["AllLower"], "start": 18, "length": 6 }
+      ]
+    },
+    {
+      "name": "Surrogate Pairs (Emojis)",
+      "input": "Go 🚀!",
+      "expected": [
+        { "text": "Go", "normalizedText": "go", "kind": "Word", "start": 0, "length": 2 },
+        { "text": " ", "normalizedText": " ", "kind": "Whitespace", "start": 2, "length": 1 },
+        { "text": "🚀", "normalizedText": "🚀", "kind": "Symbol", "start": 3, "length": 2 },
+        { "text": "!", "normalizedText": "!", "kind": "Punctuation", "start": 5, "length": 1 }
+      ]
+    }
+  ]
+}

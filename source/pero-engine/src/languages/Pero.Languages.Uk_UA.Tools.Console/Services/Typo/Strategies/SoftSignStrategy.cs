@@ -1,39 +1,41 @@
-﻿namespace Pero.Languages.Uk_UA.Tools.Console.Services.Typo.Strategies;
+using System.Buffers;
 
-public class SoftSignStrategy : ITypoStrategy
+namespace Pero.Languages.Uk_UA.Tools.Console.Services.Typo.Strategies;
+
+public sealed class SoftSignStrategy : ITypoStrategy
 {
-	private static readonly char[] SoftConsonants = { 'д', 'т', 'з', 'с', 'ц', 'л', 'н', 'р' };
+    private static readonly SearchValues<char> _softConsonants = SearchValues.Create("дтзсцлнр");
 
-	public bool TryGenerate(string word, Random random, out string typo, out string category)
-	{
-		int softSignIdx = word.IndexOf('ь');
-		if (softSignIdx != -1)
-		{
-			typo = word.Remove(softSignIdx, 1);
-			category = "Omission of Soft Sign";
-			return true;
-		}
+    public bool TryGenerate(string word, Random random, out string typo, out string category)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        ArgumentNullException.ThrowIfNull(random);
 
-		var candidates = new List<int>();
-		for (int i = 0; i < word.Length; i++)
-		{
-			if (SoftConsonants.Contains(word[i]))
-			{
-				if (i < word.Length - 1 && word[i + 1] != 'ь') candidates.Add(i + 1);
-				else if (i == word.Length - 1) candidates.Add(i + 1);
-			}
-		}
+        int softSignIdx = word.IndexOf('ь');
+        if (softSignIdx != -1)
+        {
+            typo = word.Remove(softSignIdx, 1);
+            category = "Omission of Soft Sign";
+            return true;
+        }
 
-		if (candidates.Count > 0)
-		{
-			int idx = candidates[random.Next(candidates.Count)];
-			typo = word.Insert(idx, "ь");
-			category = "Hypercorrection (False Soft Sign)";
-			return true;
-		}
+        var candidates = new List<int>();
+        for (int i = 0; i < word.Length; i++)
+        {
+            if (_softConsonants.Contains(word[i]) && (i == word.Length - 1 || word[i + 1] != 'ь'))
+                candidates.Add(i + 1);
+        }
 
-		typo = string.Empty;
-		category = string.Empty;
-		return false;
-	}
+        if (candidates.Count > 0)
+        {
+            int idx = candidates[random.Next(candidates.Count)];
+            typo = word.Insert(idx, "ь");
+            category = "Hypercorrection (False Soft Sign)";
+            return true;
+        }
+
+        typo = string.Empty;
+        category = string.Empty;
+        return false;
+    }
 }

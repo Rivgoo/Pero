@@ -1,19 +1,35 @@
-﻿using System.Text.RegularExpressions;
-using Pero.Abstractions.Contracts;
+using System.Text.RegularExpressions;
+using Pero.Core.Pipeline;
 
 namespace Pero.Languages.Uk_UA.Components.Spelling.Heuristics;
 
-public class SurzhykSuffixHeuristic : ISpellingHeuristic
+public sealed partial class SurzhykSuffixHeuristic(float editCost = 0.45f, float confidence = 0.80f) : ISpellingHeuristic
 {
-	private readonly Regex irovatyRegex = new("іроват(и|ь)$", RegexOptions.Compiled);
-	private readonly Regex shtykRegex = new("щик(а|у|ом|ів)?$", RegexOptions.Compiled);
+    public string Name => "Ukrainian.SurzhykSuffix";
 
-	public IEnumerable<string> Generate(string word)
-	{
-		if (irovatyRegex.IsMatch(word))
-			yield return irovatyRegex.Replace(word, "юват$1");
+    public void Generate(ReadOnlySpan<char> word, ICollection<HeuristicCandidate> output)
+    {
+        if (word.Length < 4)
+            return;
 
-		if (shtykRegex.IsMatch(word))
-			yield return shtykRegex.Replace(word, "ник$1");
-	}
+        string? text = null;
+
+        if (IrovatyRegex().IsMatch(word))
+        {
+            text ??= word.ToString();
+            output.Add(new HeuristicCandidate(IrovatyRegex().Replace(text, "юват$1"), editCost, confidence, Name));
+        }
+
+        if (ShtykRegex().IsMatch(word))
+        {
+            text ??= word.ToString();
+            output.Add(new HeuristicCandidate(ShtykRegex().Replace(text, "ник$1"), editCost, confidence, Name));
+        }
+    }
+
+    [GeneratedRegex("іроват(и|ь)$", RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 25)]
+    private static partial Regex IrovatyRegex();
+
+    [GeneratedRegex("щик(а|у|ом|ів)?$", RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 25)]
+    private static partial Regex ShtykRegex();
 }

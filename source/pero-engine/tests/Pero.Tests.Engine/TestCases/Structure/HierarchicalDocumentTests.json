@@ -1,0 +1,56 @@
+{
+  "description": "Structural tests validating Paragraph vs Sentence hierarchy, blank lines, soft line wraps, list items, and EC-02 trailing space.",
+  "cases": [
+    {
+      "name": "Blank line creates two paragraphs",
+      "input": "Перше речення.\n\nДруге речення.",
+      "expectedSentences": [
+        "Перше речення.\n",
+        "\nДруге речення."
+      ],
+      "expectedParagraphs": [
+        [ "Перше речення.\n" ],
+        [ "\nДруге речення." ]
+      ]
+    },
+    {
+      "name": "Soft wrap and PDF hyphenation stay in one sentence and paragraph",
+      "input": "Це про-\nграма тесту.",
+      "expectedSentences": [
+        "Це про-\nграма тесту."
+      ],
+      "expectedParagraphs": [
+        [ "Це про-\nграма тесту." ]
+      ]
+    },
+    {
+      "name": "EC02: Horizontal space between sentence period and newline splits paragraph",
+      "input": "Перше речення. \nДруге речення.",
+      "expectedSentences": [
+        "Перше речення. \n",
+        "Друге речення."
+      ],
+      "expectedParagraphs": [
+        [ "Перше речення. \n" ],
+        [ "Друге речення." ]
+      ]
+    },
+    {
+      "name": "Colon followed by bullet and numbered list items splits paragraphs",
+      "input": "План:\n- Перший\n- Другий\n1. Третій",
+      "expectedSentences": [
+        "План:\n",
+        "- Перший\n",
+        "- Другий\n",
+        "1.",
+        " Третій"
+      ],
+      "expectedParagraphs": [
+        [ "План:\n" ],
+        [ "- Перший\n" ],
+        [ "- Другий\n" ],
+        [ "1.", " Третій" ]
+      ]
+    }
+  ]
+}

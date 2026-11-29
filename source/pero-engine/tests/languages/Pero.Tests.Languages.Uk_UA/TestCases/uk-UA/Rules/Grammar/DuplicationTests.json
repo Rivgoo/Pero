@@ -1,0 +1,78 @@
+{
+  "description": "Golden suite for DuplicationAnalyzer covering word/phrase duplication and externalized reduplication exceptions.",
+  "cases": [
+    {
+      "name": "POS: Consecutive duplicate word",
+      "text": "Я читаю читаю книгу.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_DUPLICATION_WORD",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "читаю читаю",
+          "start": 2,
+          "length": 11,
+          "fixes": [
+            {
+              "kind": "Replace",
+              "replacementText": "читаю"
+            }
+          ],
+          "expectedTextAfterTopFix": "Я читаю книгу."
+        }
+      ]
+    },
+    {
+      "name": "POS: Case-insensitive duplicate word preserves first casing",
+      "text": "Книга книга цікава.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_DUPLICATION_WORD",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "Книга книга",
+          "start": 0,
+          "length": 11,
+          "fixes": [
+            {
+              "kind": "Replace",
+              "replacementText": "Книга"
+            }
+          ],
+          "expectedTextAfterTopFix": "Книга цікава."
+        }
+      ]
+    },
+    {
+      "name": "POS: Consecutive duplicate two-word phrase",
+      "text": "Я пішов я пішов додому.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_DUPLICATION_PHRASE",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "Я пішов я пішов",
+          "start": 0,
+          "length": 15,
+          "fixes": [
+            {
+              "kind": "Replace",
+              "replacementText": "Я пішов"
+            }
+          ],
+          "expectedTextAfterTopFix": "Я пішов додому."
+        }
+      ]
+    },
+    {
+      "name": "NEG: Valid lexical reduplications never trigger DuplicationWord",
+      "text": "Ледь ледь чутно, тихо тихо йде білий білий сніг.",
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Comma-separated repeat and single-letter token never trigger",
+      "text": "Так, так, і і це правда.",
+      "diagnostics": []
+    }
+  ]
+}

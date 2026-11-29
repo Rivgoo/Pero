@@ -1,30 +1,40 @@
 import { OffscreenManager } from './OffscreenManager';
-import { isAnalyzeRequest, OffscreenAnalyzeMessage, MessageTypes } from '../shared/messages';
+import {
+  BackgroundToOffscreenMap,
+  ExtensionMessage,
+  isBackgroundRoutedMessage,
+  MessageResponse
+} from '../shared/messages';
 
 const offscreenManager = new OffscreenManager();
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!isAnalyzeRequest(message)) return false;
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  if (!isBackgroundRoutedMessage(message)) {
+    return false;
+  }
 
-  handleAnalysisRequest(message, sendResponse);
+  forwardToOffscreen(message, sendResponse);
   return true;
 });
 
-async function handleAnalysisRequest(message: any, sendResponse: (response: any) => void): Promise<void> {
+async function forwardToOffscreen(
+  message: ExtensionMessage & { readonly type: keyof typeof BackgroundToOffscreenMap },
+  sendResponse: (response: MessageResponse<unknown>) => void
+): Promise<void> {
   try {
     await offscreenManager.ensureCreated();
-    
-    const offscreenMsg: OffscreenAnalyzeMessage = {
-      type: MessageTypes.OffscreenAnalyze,
-      payload: message.payload
-    };
-    
-    const response = await chrome.runtime.sendMessage(offscreenMsg);
+
+    const offscreenType = BackgroundToOffscreenMap[message.type];
+    const forwarded = 'payload' in message
+      ? { type: offscreenType, payload: message.payload }
+      : { type: offscreenType };
+
+    const response = (await chrome.runtime.sendMessage(forwarded)) as MessageResponse<unknown>;
     sendResponse(response);
   } catch (error) {
-    sendResponse({ 
-      success: false, 
-      error: (error as Error).message 
+    sendResponse({
+      success: false,
+      error: (error as Error).message
     });
   }
 }

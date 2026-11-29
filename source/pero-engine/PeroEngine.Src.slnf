@@ -1,0 +1,15 @@
+{
+  "solution": {
+    "path": "PeroEngine.slnx",
+    "projects": [
+      "src/Pero.Core/Pero.Core.csproj",
+      "src/Pero.Engine/Pero.Engine.csproj",
+      "src/Pero.Formats/Pero.Formats.csproj",
+      "src/Pero.Host.Json/Pero.Host.Json.csproj",
+      "src/Pero.Tools.Compiler/Pero.Tools.Compiler.csproj",
+      "src/Pero.WasmHost/Pero.WasmHost.csproj",
+      "src/languages/Pero.Languages.Uk_UA/Pero.Languages.Uk_UA.csproj",
+      "src/languages/Pero.Languages.Uk_UA.Tools.Console/Pero.Languages.Uk_UA.Tools.Console.csproj"
+    ]
+  }
+}

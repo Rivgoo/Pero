@@ -1,35 +1,46 @@
-﻿using Pero.Abstractions.Contracts;
-using Pero.Abstractions.Models;
-using Pero.Kernel.Components.Segmentation;
+using Pero.Core.Document;
+using Pero.Engine.Structure;
+using Pero.Languages.Uk_UA.Components.Lexing;
+using Pero.Languages.Uk_UA.Configuration;
 
 namespace Pero.Languages.Uk_UA.Components.Segmentation.Rules;
 
-public class DirectSpeechBoundaryRule : ISentenceBoundaryRule
+public sealed class DirectSpeechBoundaryRule : ISentenceBoundaryRule
 {
-	public SentenceBoundaryDecision Check(IReadOnlyList<Token> context, int currentIndex, ISegmentationProfile profile)
-	{
-		int i = currentIndex + 1;
-		while (i < context.Count && (profile.ClosingQuotes.Contains(context[i].Text) || context[i].Type == TokenType.Whitespace))
-		{
-			i++;
-		}
+    private readonly IUkrainianSegmentationProfile _profile;
 
-		if (i >= context.Count) return SentenceBoundaryDecision.Pass;
+    public DirectSpeechBoundaryRule(IUkrainianSegmentationProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _profile = profile;
+    }
 
-		var token = context[i];
-		if (token.Text == "—" || token.Text == "–" || token.Text == "-")
-		{
-			var nextAfterDash = context.GetNextSignificant(i);
-			if (nextAfterDash == null) return SentenceBoundaryDecision.Pass;
+    public SentenceBoundaryDecision Check(IReadOnlyList<Token> tokens, int currentIndex)
+    {
+        int i = currentIndex + 1;
+        while (i < tokens.Count &&
+               (_profile.ClosingQuotes.Contains(tokens[i].Text) || tokens[i].Kind == TokenKind.Whitespace))
+        {
+            i++;
+        }
 
-			if (nextAfterDash.IsLowerCase()) return SentenceBoundaryDecision.DoNotBreak;
+        if (i >= tokens.Count)
+            return SentenceBoundaryDecision.Pass;
 
-			if (profile.StructuralAbbreviations.Contains(nextAfterDash.Text.ToLowerInvariant()))
-			{
-				return SentenceBoundaryDecision.DoNotBreak;
-			}
-		}
+        Token token = tokens[i];
+        if (token.Text is not ("—" or "–" or "-"))
+            return SentenceBoundaryDecision.Pass;
 
-		return SentenceBoundaryDecision.Pass;
-	}
+        Token? nextAfterDash = tokens.GetNextSignificant(i);
+        if (nextAfterDash is null)
+            return SentenceBoundaryDecision.Pass;
+
+        if (nextAfterDash.IsLowerCase())
+            return SentenceBoundaryDecision.DoNotBreak;
+
+        if (_profile.StructuralAbbreviations.Contains(nextAfterDash.Text.ToLower(UkrainianLexer.UkCulture)))
+            return SentenceBoundaryDecision.DoNotBreak;
+
+        return SentenceBoundaryDecision.Pass;
+    }
 }

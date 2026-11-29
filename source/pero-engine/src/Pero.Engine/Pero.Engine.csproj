@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PeroStrictMode>true</PeroStrictMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pero.Tests.Engine" />
+    <InternalsVisibleTo Include="Pero.Tests.Languages.Uk_UA" />
+    <InternalsVisibleTo Include="Pero.Testing.Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pero.Core\Pero.Core.csproj" />
+    <ProjectReference Include="..\Pero.Formats\Pero.Formats.csproj" />
+  </ItemGroup>
+
+</Project>

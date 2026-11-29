@@ -1,0 +1,9 @@
+[*.cs]
+# xUnit requires public test classes, *Collection fixture definitions, and descriptive underscores in test names
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA2000.severity = none
+
+# CA1716: Identifiers should not match keywords (internal test suite does not target VB.NET interop)
+dotnet_diagnostic.CA1716.severity = none

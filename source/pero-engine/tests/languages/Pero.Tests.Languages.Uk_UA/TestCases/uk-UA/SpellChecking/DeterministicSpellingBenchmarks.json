@@ -1,0 +1,31 @@
+{
+  "description": "Curated deterministic Ukrainian spell-check benchmark covering all heuristics, SymSpell, Fuzzy, N-gram trigram disambiguation, and morphological agreement.",
+  "cases": [
+    { "name": "Apostrophe 1", "category": "Apostrophe", "input": "Новий мяч летить.", "expected": "м'яч" },
+    { "name": "Apostrophe 2", "category": "Apostrophe", "input": "Сучасний компютер працює.", "expected": "комп'ютер" },
+    { "name": "Apostrophe 3", "category": "Apostrophe", "input": "Зелена мята росте.", "expected": "м'ята" },
+    { "name": "Apostrophe Style", "category": "Apostrophe", "input": "Новий комп’ютир працює.", "expected": "комп’ютер" },
+    { "name": "Consonant Simplification 1", "category": "ConsonantSimplification", "input": "Це радістний день.", "expected": "радісний" },
+    { "name": "Consonant Simplification 2", "category": "ConsonantSimplification", "input": "Цей виїздний захід.", "expected": "виїзний" },
+    { "name": "Prefix Z/S 1", "category": "Prefix", "input": "Треба зфотографувати пейзаж.", "expected": "сфотографувати" },
+    { "name": "Prefix Z/S 2", "category": "Prefix", "input": "Потрібно сробити крок.", "expected": "зробити" },
+    { "name": "Prefix Roz/Ros", "category": "Prefix", "input": "Варто росписати деталі.", "expected": "розписати" },
+    { "name": "Prefix Bez/Bes", "category": "Prefix", "input": "Повна беспека руху.", "expected": "безпека" },
+    { "name": "Surzhyk Verb 1", "category": "SurzhykSuffix", "input": "Треба регуліровати процес.", "expected": "регулювати" },
+    { "name": "Surzhyk Verb 2", "category": "SurzhykSuffix", "input": "Можна моделіровати систему.", "expected": "моделювати" },
+    { "name": "Surzhyk Noun", "category": "SurzhykSuffix", "input": "Досвідчений будівельщик працює.", "expected": "будівельник" },
+    { "name": "Verb Ending 1", "category": "VerbEnding", "input": "Все робиця вчасно.", "expected": "робиться" },
+    { "name": "Verb Ending 2", "category": "VerbEnding", "input": "Він дивитця у вікно.", "expected": "дивиться" },
+    { "name": "Rule of Nine 1", "category": "RuleOfNine", "input": "Маленька дітина грається.", "expected": "дитина" },
+    { "name": "Rule of Nine EC06", "category": "RuleOfNine", "input": "Поважна презідія засідає.", "expected": "президія" },
+    { "name": "Transposition", "category": "Keyboard", "input": "Цікава книаг лежить.", "expected": "книга" },
+    { "name": "Omission", "category": "Keyboard", "input": "Цікава кнга лежить.", "expected": "книга" },
+    { "name": "Phonetic Vowel", "category": "Phonetic", "input": "Руда лесиця біжить.", "expected": "лисиця" },
+    { "name": "Capitalization Match Upper", "category": "Casing", "input": "КНГА лежить тут.", "expected": "КНИГА" },
+    { "name": "Capitalization Match Title", "category": "Casing", "input": "Кнга лежить тут.", "expected": "Книга" },
+    { "name": "Ngram Trigram Context", "category": "ContextNgram", "input": "Зміни у цьому рці відбулися.", "expected": "році" },
+    { "name": "Morphological Locative", "category": "MorphologyContext", "input": "Живу у великому мсті давно.", "expected": "місті" },
+    { "name": "Morphological Genitive", "category": "MorphologyContext", "input": "Іду до нової шкли вранці.", "expected": "школи" },
+    { "name": "Word Split Short", "category": "WordSplit", "input": "Ми гуляли улісі вчора.", "expected": "у лісі" }
+  ]
+}

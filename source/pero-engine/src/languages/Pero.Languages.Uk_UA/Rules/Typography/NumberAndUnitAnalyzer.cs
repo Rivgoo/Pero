@@ -1,232 +1,301 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.RegularExpressions;
-using Pero.Abstractions.Contracts;
-using Pero.Abstractions.Models;
-using Pero.Kernel.Dictionaries;
-using Pero.Kernel.Rules;
+using Pero.Core.Diagnostics;
+using Pero.Core.Document;
+using Pero.Core.Morphology;
+using Pero.Core.Pipeline;
+using Pero.Engine.Analysis;
+using Pero.Engine.Data.Lexicon;
+using Pero.Engine.Structure;
+using Pero.Languages.Uk_UA.Configuration;
+using Pero.Languages.Uk_UA.Models.Morphology;
 
 namespace Pero.Languages.Uk_UA.Rules.Typography;
 
-public class NumberAndUnitAnalyzer : BaseAnalyzer
+/// <summary>
+/// Validates Ukrainian spacing around units and percent signs, ordinal hyphenation endings (both unhyphenated and wrong suffixes),
+/// en-dash numeric ranges (fixing the legacy self-flagging loop), and Cyrillic-corrupted Roman numerals.
+/// </summary>
+public sealed partial class NumberAndUnitAnalyzer : BaseSentenceAnalyzer
 {
-	public override string Name => "NumbersAndUnits";
+    private readonly CompositeLexicon<UkMorphologyTag> _lexicon;
+    private readonly NumbersUnitsProfile _profile;
+    private readonly IUkrainianSegmentationProfile _segmentationProfile;
 
-	#region Rule IDs
-	private const string MissingSpaceUnitId = "UK_UA_NUM_MISSING_SPACE_UNIT";
-	private const string MissingSpacePercentId = "UK_UA_NUM_MISSING_SPACE_PERCENT";
-	private const string MissingHyphenEndingId = "UK_UA_NUM_MISSING_HYPHEN_ENDING";
-	private const string WrongEndingId = "UK_UA_NUM_WRONG_ENDING";
-	private const string SpacedRangeId = "UK_UA_NUM_SPACED_RANGE";
-	private const string WrongDashRangeId = "UK_UA_NUM_WRONG_DASH_RANGE";
-	private const string RomanCyrillicId = "UK_UA_NUM_ROMAN_CYRILLIC";
-	#endregion
+    public NumberAndUnitAnalyzer(
+        CompositeLexicon<UkMorphologyTag> lexicon,
+        NumbersUnitsProfile profile,
+        IUkrainianSegmentationProfile segmentationProfile)
+    {
+        ArgumentNullException.ThrowIfNull(lexicon);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(segmentationProfile);
 
-	private readonly FstSuffixDictionary<UkMorphologyTag> _dictionary;
+        _lexicon = lexicon;
+        _profile = profile;
+        _segmentationProfile = segmentationProfile;
+    }
 
-	private static readonly Regex RomanNumeralRegex = new(
-		@"^M{0,4}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$",
-		RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    public override string Name => "NumbersAndUnits";
 
-	private static readonly Dictionary<char, char> CyrillicToLatinRoman = new()
-	{
-		{'І', 'I'}, {'Х', 'X'}, {'С', 'C'}, {'М', 'M'}, {'В', 'V'}, {'Л', 'L'}, {'Д', 'D'}
-	};
+    public override IReadOnlyCollection<RuleDescriptor> SupportedRules { get; } =
+    [
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.NumMissingSpaceUnitId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.NumMissingSpacePercentId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.NumMissingHyphenEndingId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.NumWrongEndingId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.NumSpacedRangeId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.NumWrongDashRangeId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.NumRomanCyrillicId)
+    ];
 
-	private static readonly HashSet<char> ValidLatinRomanChars = new() { 'I', 'V', 'X', 'L', 'C', 'D', 'M' };
+    protected override void Execute(Sentence sentence, IAnalysisContext context, IDiagnosticCollector collector)
+    {
+        IReadOnlyList<Token> tokens = sentence.Tokens;
+        int skipUntilIndex = -1;
 
-	private static readonly Dictionary<string, string> EndingFixes = new(StringComparer.OrdinalIgnoreCase)
-	{
-		{"ого", "го"}, {"ому", "му"}, {"ий", "й"}, {"ій", "й"},
-		{"им", "м"}, {"ім", "м"}, {"ою", "ю"}
-	};
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (i <= skipUntilIndex)
+                continue;
 
-	private static readonly HashSet<string> ValidShortEndings = new(StringComparer.OrdinalIgnoreCase)
-	{
-		"й", "я", "ю", "ї", "м", "х", "го", "му", "ми", "а", "е", "є"
-	};
+            Token token = tokens[i];
 
-	public override IReadOnlyCollection<RuleDefinition> SupportedRules { get; } = new List<RuleDefinition>
-	{
-		new(MissingSpaceUnitId, IssueCategory.Typography, IssueSeverity.Warning),
-		new(MissingSpacePercentId, IssueCategory.Typography, IssueSeverity.Warning),
-		new(MissingHyphenEndingId, IssueCategory.Grammar, IssueSeverity.Warning),
-		new(WrongEndingId, IssueCategory.Grammar, IssueSeverity.Warning),
-		new(SpacedRangeId, IssueCategory.Typography, IssueSeverity.Warning),
-		new(WrongDashRangeId, IssueCategory.Typography, IssueSeverity.Warning),
-		new(RomanCyrillicId, IssueCategory.Typography, IssueSeverity.Warning)
-	};
+            if (token.Kind == TokenKind.Number)
+            {
+                int rangeConsumed = CheckSpacedRange(tokens, i, collector);
+                if (rangeConsumed > 0)
+                {
+                    skipUntilIndex = i + rangeConsumed;
+                    continue;
+                }
 
-	public NumberAndUnitAnalyzer(FstSuffixDictionary<UkMorphologyTag> dictionary)
-	{
-		_dictionary = dictionary;
-	}
+                int adjConsumed = CheckAdjacentTokens(tokens, i, collector);
+                if (adjConsumed > 0)
+                    skipUntilIndex = i + adjConsumed;
+            }
+            else if (token.Kind == TokenKind.Word)
+            {
+                CheckRomanNumeral(sentence, token, collector);
+            }
+        }
+    }
 
-	protected override IEnumerable<TextIssue> Execute(Sentence sentence)
-	{
-		var tokens = sentence.Tokens;
-		// Skip index allows us to jump over tokens we've already processed in a multi-token pattern (like ranges)
-		int skipUntilIndex = -1;
+    private int CheckSpacedRange(IReadOnlyList<Token> tokens, int i, IDiagnosticCollector collector)
+    {
+        if (i + 4 >= tokens.Count)
+            return 0;
 
-		for (int i = 0; i < tokens.Count; i++)
-		{
-			if (i <= skipUntilIndex) continue;
+        if (tokens[i + 1].Kind != TokenKind.Whitespace ||
+            tokens[i + 2].Kind != TokenKind.Punctuation ||
+            !IsAnyDash(tokens[i + 2].Text) ||
+            tokens[i + 3].Kind != TokenKind.Whitespace ||
+            tokens[i + 4].Kind != TokenKind.Number)
+        {
+            return 0;
+        }
 
-			var token = tokens[i];
+        Token[] chunk = [tokens[i], tokens[i + 1], tokens[i + 2], tokens[i + 3], tokens[i + 4]];
+        string suggestion = $"{tokens[i].Text}–{tokens[i + 4].Text}";
+        ReportReplacement(collector, chunk, UkrainianRuleCatalog.NumSpacedRangeId, suggestion);
+        return 4;
+    }
 
-			if (token.Type == TokenType.Number)
-			{
-				// 1. Check for ranges with spaces: "1990 - 2000"
-				var rangeResult = CheckSpacedRange(tokens, i);
-				if (rangeResult.Consumed > 0)
-				{
-					if (rangeResult.Issue != null) yield return rangeResult.Issue;
-					skipUntilIndex = i + rangeResult.Consumed;
-					continue;
-				}
+    private int CheckAdjacentTokens(IReadOnlyList<Token> tokens, int i, IDiagnosticCollector collector)
+    {
+        if (i + 1 >= tokens.Count)
+            return 0;
 
-				// 2. Check for tight adjacencies: "100%", "5й", "10-20"
-				var adjacencyResult = CheckAdjacentTokens(tokens, i);
-				if (adjacencyResult.Consumed > 0)
-				{
-					if (adjacencyResult.Issue != null) yield return adjacencyResult.Issue;
-					skipUntilIndex = i + adjacencyResult.Consumed;
-					continue;
-				}
-			}
-			else if (token.Type == TokenType.Word)
-			{
-				// 3. Check for Roman numerals written with Cyrillic letters
-				foreach (var issue in CheckRomanNumeral(token))
-				{
-					yield return issue;
-				}
-			}
-		}
-	}
+        Token current = tokens[i];
+        Token next = tokens[i + 1];
 
-	private (TextIssue? Issue, int Consumed) CheckSpacedRange(IReadOnlyList<Token> tokens, int i)
-	{
-		// Pattern: [Num] [Space] [Dash] [Space] [Num]
-		// Indices: i      i+1     i+2    i+3     i+4
-		if (i + 4 < tokens.Count &&
-			tokens[i + 1].Type == TokenType.Whitespace &&
-			tokens[i + 2].Type == TokenType.Punctuation && IsDash(tokens[i + 2].Text) &&
-			tokens[i + 3].Type == TokenType.Whitespace &&
-			tokens[i + 4].Type == TokenType.Number)
-		{
-			var chunk = new[] { tokens[i], tokens[i + 1], tokens[i + 2], tokens[i + 3], tokens[i + 4] };
-			string suggestion = $"{tokens[i].Text}–{tokens[i + 4].Text}";
+        if (!next.HasTrait(TokenTraits.AdjacentToPrevious))
+            return 0;
 
-			// consumed = 4 means we skip the next 4 tokens in the main loop
-			return (CreateIssue(chunk, SpacedRangeId, suggestion), 4);
-		}
+        if (next.Kind is TokenKind.Punctuation or TokenKind.Symbol)
+        {
+            if (next.Text is "%" or "‰")
+            {
+                ReportReplacement(
+                    collector,
+                    [current, next],
+                    UkrainianRuleCatalog.NumMissingSpacePercentId,
+                    $"{current.Text} {next.Text}");
+                return 1;
+            }
 
-		return (null, 0);
-	}
+            if (next.Text == "-" &&
+                i + 2 < tokens.Count &&
+                tokens[i + 2].HasTrait(TokenTraits.AdjacentToPrevious) &&
+                tokens[i + 2].Kind == TokenKind.Word &&
+                _profile.EndingFixes.TryGetValue(tokens[i + 2].Text, out string? hyphenatedFix))
+            {
+                ReportReplacement(
+                    collector,
+                    [current, next, tokens[i + 2]],
+                    UkrainianRuleCatalog.NumWrongEndingId,
+                    $"{current.Text}-{hyphenatedFix}");
+                return 2;
+            }
 
-	private (TextIssue? Issue, int Consumed) CheckAdjacentTokens(IReadOnlyList<Token> tokens, int i)
-	{
-		if (i + 1 >= tokens.Count) return (null, 0);
+            // En-dash ("–") is already the valid Ukrainian numeric range character and must never be flagged.
+            if (IsWrongRangeDash(next.Text) && i + 2 < tokens.Count)
+            {
+                Token nextNext = tokens[i + 2];
+                if (nextNext.HasTrait(TokenTraits.AdjacentToPrevious) && nextNext.Kind == TokenKind.Number)
+                {
+                    ReportReplacement(
+                        collector,
+                        [current, next, nextNext],
+                        UkrainianRuleCatalog.NumWrongDashRangeId,
+                        $"{current.Text}–{nextNext.Text}");
+                    return 2;
+                }
+            }
 
-		var current = tokens[i];
-		var next = tokens[i + 1];
+            return 0;
+        }
 
-		// Must be physically touching (no whitespace in between)
-		if (current.End != next.Start) return (null, 0);
+        if (next.Kind == TokenKind.Word)
+        {
+            string word = next.Text;
 
-		// Case A: Number + Symbol/Punctuation
-		if (next.Type == TokenType.Punctuation || next.Type == TokenType.Symbol)
-		{
-			// "100%" -> "100 %"
-			if (next.Text is "%" or "‰")
-			{
-				return (CreateIssue(new[] { current, next }, MissingSpacePercentId, $"{current.Text} {next.Text}"), 1);
-			}
+            if (_profile.EndingFixes.TryGetValue(word, out string? correctEnding))
+            {
+                ReportReplacement(
+                    collector,
+                    [current, next],
+                    UkrainianRuleCatalog.NumWrongEndingId,
+                    $"{current.Text}-{correctEnding}");
+                return 1;
+            }
 
-			// "10-20" -> "10–20" (Hyphen/Dash followed by Number)
-			if (IsDash(next.Text) && i + 2 < tokens.Count)
-			{
-				var nextNext = tokens[i + 2];
-				if (nextNext.Start == next.End && nextNext.Type == TokenType.Number)
-				{
-					// It's a range without spaces using a hyphen/dash
-					return (CreateIssue(new[] { current, next, nextNext }, WrongDashRangeId, $"{current.Text}–{nextNext.Text}"), 2);
-				}
-			}
-		}
+            if (_profile.ValidShortEndings.Contains(word))
+            {
+                ReportReplacement(
+                    collector,
+                    [current, next],
+                    UkrainianRuleCatalog.NumMissingHyphenEndingId,
+                    $"{current.Text}-{word}");
+                return 1;
+            }
 
-		// Case B: Number + Word
-		if (next.Type == TokenType.Word)
-		{
-			string word = next.Text;
+            if (ShouldSkipUnitSpaceCheck(tokens, i, next))
+                return 1;
 
-			// "5ого" -> "5-го" (Wrong long ending)
-			if (EndingFixes.TryGetValue(word, out string correctEnding))
-			{
-				return (CreateIssue(new[] { current, next }, WrongEndingId, $"{current.Text}-{correctEnding}"), 1);
-			}
+            ReportReplacement(
+                collector,
+                [current, next],
+                UkrainianRuleCatalog.NumMissingSpaceUnitId,
+                $"{current.Text} {next.Text}");
+            return 1;
+        }
 
-			// "5й" -> "5-й" (Missing hyphen for ordinal ending)
-			if (ValidShortEndings.Contains(word))
-			{
-				return (CreateIssue(new[] { current, next }, MissingHyphenEndingId, $"{current.Text}-{word}"), 1);
-			}
+        return 0;
+    }
 
-			// "100грн" -> "100 грн" (Missing unit space)
-			// Default fallback: if it's a word touching a number, it's likely a unit
-			return (CreateIssue(new[] { current, next }, MissingSpaceUnitId, $"{current.Text} {next.Text}"), 1);
-		}
+    private bool ShouldSkipUnitSpaceCheck(IReadOnlyList<Token> tokens, int numIndex, Token unitToken)
+    {
+        if (IsPrecedingLetterAdjacent(tokens, numIndex))
+            return true;
 
-		return (null, 0);
-	}
+        if (unitToken.HasTrait(TokenTraits.ContainsLatin) &&
+            _profile.AlphanumericUnitExceptions.Contains(unitToken.Text))
+        {
+            return true;
+        }
 
-	private IEnumerable<TextIssue> CheckRomanNumeral(Token token)
-	{
-		// 1. Preliminary check: Must be all Uppercase
-		if (token.Text.Length == 0 || !token.Text.All(char.IsUpper))
-		{
-			yield break;
-		}
+        return false;
+    }
 
-		// 2. Conversion & Validation loop
-		bool hasCyrillic = false;
-		bool hasInvalidChars = false;
-		var sb = new StringBuilder(token.Text.Length);
+    private static bool IsPrecedingLetterAdjacent(IReadOnlyList<Token> tokens, int numIndex) =>
+        numIndex > 0 &&
+        tokens[numIndex].HasTrait(TokenTraits.AdjacentToPrevious) &&
+        tokens[numIndex - 1].Kind == TokenKind.Word;
 
-		foreach (char c in token.Text)
-		{
-			if (CyrillicToLatinRoman.TryGetValue(c, out char latin))
-			{
-				hasCyrillic = true;
-				sb.Append(latin);
-			}
-			else if (ValidLatinRomanChars.Contains(c))
-			{
-				sb.Append(c);
-			}
-			else
-			{
-				hasInvalidChars = true;
-				break;
-			}
-		}
+    private void CheckRomanNumeral(Sentence sentence, Token token, IDiagnosticCollector collector)
+    {
+        if (!token.HasTrait(TokenTraits.AllUpper) || token.Text.Length == 0)
+            return;
 
-		// 3. Filtering
-		if (hasInvalidChars || !hasCyrillic)
-		{
-			yield break;
-		}
+        bool hasCyrillic = false;
+        var sb = new StringBuilder(token.Text.Length);
 
-		string translated = sb.ToString();
+        foreach (char c in token.Text)
+        {
+            if (_profile.CyrillicToLatinRoman.TryGetValue(c, out char latin))
+            {
+                hasCyrillic = true;
+                sb.Append(latin);
+            }
+            else if (_profile.ValidLatinRomanChars.Contains(c))
+            {
+                sb.Append(c);
+            }
+            else
+            {
+                return;
+            }
+        }
 
-		// 4. Strict Validation
-		// - Must match Roman numeral pattern
-		// - Must NOT be a valid word in the dictionary (e.g., "МІ" is a note, "ДІ" is "actions")
-		if (RomanNumeralRegex.IsMatch(translated) && !_dictionary.Contains(token.NormalizedText))
-		{
-			yield return CreateIssue(token, RomanCyrillicId, translated);
-		}
-	}
+        if (!hasCyrillic)
+            return;
 
-	private static bool IsDash(string text) => text is "-" or "—" or "–";
+        string translated = sb.ToString();
+        if (!RomanNumeralRegex().IsMatch(translated))
+            return;
+
+        bool hasRomanContext = HasRomanContextNeighbor(sentence, token);
+
+        if (IsAmbiguousShortAbbreviation(token) && !hasRomanContext)
+            return;
+
+        bool bypassLexiconCollision = hasRomanContext && token.Text.Length >= 2;
+        if (!bypassLexiconCollision && HasValidNonBadLexiconEntry(token.NormalizedText))
+            return;
+
+        ReportReplacement(collector, token, UkrainianRuleCatalog.NumRomanCyrillicId, translated);
+    }
+
+    private bool HasValidNonBadLexiconEntry(string normalizedWord)
+    {
+        IReadOnlyList<MorphologicalEntry> entries = _lexicon.Analyze(normalizedWord);
+        if (entries.Count == 0)
+            return false;
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Tag is not UkMorphologyTag ukTag || (ukTag.Features & GrammarFeatures.Bad) == 0)
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool IsAmbiguousShortAbbreviation(Token token) =>
+        token.Text.Length <= 2 &&
+        (_segmentationProfile.UnitAbbreviations.Contains(token.NormalizedText) ||
+         _segmentationProfile.StructuralAbbreviations.Contains(token.NormalizedText));
+
+    private bool HasRomanContextNeighbor(Sentence sentence, Token token)
+    {
+        Token? prev = sentence.GetPreviousSignificantToken(token);
+        if (prev is { Kind: TokenKind.Word } && _profile.RomanContextKeywords.Contains(prev.NormalizedText))
+            return true;
+
+        Token? next = sentence.GetNextSignificantToken(token);
+        if (next is { Kind: TokenKind.Word } && _profile.RomanContextKeywords.Contains(next.NormalizedText))
+            return true;
+
+        return false;
+    }
+
+    private static bool IsAnyDash(string text) => text is "-" or "—" or "–";
+    private static bool IsWrongRangeDash(string text) => text is "-" or "—";
+
+    [GeneratedRegex(
+        "^M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$",
+        RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
+        matchTimeoutMilliseconds: 25)]
+    private static partial Regex RomanNumeralRegex();
 }

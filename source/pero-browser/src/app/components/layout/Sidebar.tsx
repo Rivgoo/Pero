@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { 
-  IconBug, 
-  IconLayoutDashboard, 
-  IconSettings, 
-  IconFeather, 
-  IconChevronLeft, 
+import {
+  IconBooks,
+  IconBug,
+  IconChevronLeft,
   IconChevronRight,
-  IconBooks
+  IconFeather,
+  IconLayoutDashboard,
+  IconSettings
 } from '@tabler/icons-react';
 import { Tooltip } from '../ui/Tooltip';
 import './Sidebar.css';
@@ -18,9 +18,9 @@ interface SidebarProps {
 
 const NavItems = [
   { id: 'dashboard', label: 'Головна', icon: IconLayoutDashboard, desc: 'Загальна статистика' },
-  { id: 'debug', label: 'Debug Engine', icon: IconBug, desc: 'Тестування рушія C#' },
-  { id: 'morphology', label: 'Морфологія', icon: IconBooks, desc: 'Аналіз слів (у розробці)' },
-  { id: 'settings', label: 'Налаштування', icon: IconSettings, desc: 'Конфігурація розширення' }
+  { id: 'debug', label: 'Debug Engine', icon: IconBug, desc: 'Інспекція рушія' },
+  { id: 'morphology', label: 'Морфологія', icon: IconBooks, desc: 'Морфологічний аналіз та парадигми' },
+  { id: 'settings', label: 'Налаштування', icon: IconSettings, desc: 'Правила та винятки' }
 ] as const;
 
 export function Sidebar({ currentView, onViewChange }: SidebarProps) {
@@ -37,7 +37,7 @@ export function Sidebar({ currentView, onViewChange }: SidebarProps) {
             <span>Pero</span>
           </div>
         )}
-        <Tooltip content={isCollapsed ? "Розгорнути меню" : "Згорнути меню"} position="right">
+        <Tooltip content={isCollapsed ? 'Розгорнути меню' : 'Згорнути меню'} position="right">
           <button className="sidebar__toggle" onClick={toggleSidebar}>
             {isCollapsed ? <IconChevronRight size={20} /> : <IconChevronLeft size={20} />}
           </button>
@@ -48,9 +48,9 @@ export function Sidebar({ currentView, onViewChange }: SidebarProps) {
         {NavItems.map(item => {
           const Icon = item.icon;
           const isActive = currentView === item.id;
-          
+
           const buttonContent = (
-            <button 
+            <button
               key={item.id}
               className={`nav-item ${isActive ? 'nav-item--active' : ''}`}
               onClick={() => onViewChange(item.id)}
@@ -74,7 +74,7 @@ export function Sidebar({ currentView, onViewChange }: SidebarProps) {
 
       {!isCollapsed && (
         <footer className="sidebar__footer">
-          <p>Pero Engine v1.0</p>
+          <p>Pero Engine v2.0</p>
         </footer>
       )}
     </aside>

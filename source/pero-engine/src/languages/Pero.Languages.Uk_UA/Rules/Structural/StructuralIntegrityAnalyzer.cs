@@ -1,167 +1,249 @@
-﻿using Pero.Abstractions.Contracts;
-using Pero.Abstractions.Models;
-using Pero.Kernel.Rules;
-using Pero.Kernel.Utils;
+using Pero.Core.Diagnostics;
+using Pero.Core.Document;
+using Pero.Core.Pipeline;
+using Pero.Engine.Analysis;
+using Pero.Engine.Structure;
 
 namespace Pero.Languages.Uk_UA.Rules.Structural;
 
-public class StructuralIntegrityAnalyzer : BaseAnalyzer
+/// <summary>
+/// Paragraph-scoped structural integrity analyzer validating paired brackets and quotes across multi-sentence blocks,
+/// catching unmatched closing delimiters, and supporting both Ukrainian („“) and English (“”) curly quote conventions.
+/// </summary>
+public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
 {
-	public override string Name => "StructuralIntegrity";
+    private static readonly Dictionary<char, char> _bracketPairs = new()
+    {
+        ['('] = ')',
+        ['['] = ']',
+        ['{'] = '}',
+        ['«'] = '»',
+        ['„'] = '“',
+        ['“'] = '”',
+        ['‘'] = '’',
+        ['‹'] = '›'
+    };
 
-	private const string UnmatchedOpenId = "UK_UA_STRUCTURAL_UNMATCHED_OPEN";
-	private const string UnpairedQuoteId = "UK_UA_STRUCTURAL_UNPAIRED_QUOTE";
+    private static readonly HashSet<char> _openBrackets = [.. _bracketPairs.Keys];
+    private static readonly HashSet<char> _closeBrackets = [.. _bracketPairs.Values];
 
-	private static readonly Dictionary<char, char> BracketPairs = new()
-	{
-		{ '(', ')' }, { '[', ']' }, { '{', '}' },
-		{ '«', '»' }, { '“', '”' }, { '‘', '’' }, { '‹', '›' }
-	};
+    public override string Name => "StructuralIntegrity";
 
-	private static readonly HashSet<char> OpenBrackets = new(BracketPairs.Keys);
-	private static readonly HashSet<char> CloseBrackets = new(BracketPairs.Values);
+    public override IReadOnlyCollection<RuleDescriptor> SupportedRules { get; } =
+    [
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.StructuralUnmatchedOpenId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.StructuralUnmatchedCloseId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.StructuralUnpairedQuoteId)
+    ];
 
-	public override IReadOnlyCollection<RuleDefinition> SupportedRules { get; } = new List<RuleDefinition>
-	{
-		new(UnmatchedOpenId, IssueCategory.Typography, IssueSeverity.Warning),
-		new(UnpairedQuoteId, IssueCategory.Typography, IssueSeverity.Warning),
-	};
+    protected override void Execute(Paragraph paragraph, IAnalysisContext context, IDiagnosticCollector collector)
+    {
+        var bracketStack = new Stack<(char OpenChar, Token Token)>();
+        var doubleQuotes = new List<Token>();
+        var singleQuotes = new List<Token>();
 
-	protected override IEnumerable<TextIssue> Execute(Sentence sentence)
-	{
-		var bracketStack = new Stack<(char OpenChar, Token Token)>();
-		var doubleQuotes = new List<Token>();
-		var singleQuotes = new List<Token>();
+        IReadOnlyList<Token> tokens = paragraph.Tokens;
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            Token token = tokens[i];
+            if (token.Kind is not TokenKind.Punctuation and not TokenKind.Symbol || token.Text.Length != 1)
+                continue;
 
-		foreach (var token in sentence.Tokens)
-		{
-			if (token.Type != TokenType.Punctuation && token.Type != TokenType.Symbol)
-			{
-				continue;
-			}
+            ProcessCharToken(token, tokens, i, bracketStack, doubleQuotes, singleQuotes, collector);
+        }
 
-			if (token.Text.Length == 1)
-			{
-				ProcessCharToken(token, sentence, bracketStack, doubleQuotes, singleQuotes);
-			}
-		}
+        FinalizeUnmatchedOpenBrackets(bracketStack, collector);
+        FinalizeQuoteChecks(doubleQuotes, singleQuotes, tokens, paragraph.TokenStartIndex, collector);
+    }
 
-		foreach (var issue in FinalizeBracketChecks(bracketStack))
-		{
-			yield return issue;
-		}
+    private void ProcessCharToken(
+        Token token,
+        IReadOnlyList<Token> paragraphTokens,
+        int localIndex,
+        Stack<(char OpenChar, Token Token)> bracketStack,
+        List<Token> doubleQuotes,
+        List<Token> singleQuotes,
+        IDiagnosticCollector collector)
+    {
+        char c = token.Text[0];
 
-		foreach (var issue in FinalizeQuoteChecks(doubleQuotes, singleQuotes, sentence))
-		{
-			yield return issue;
-		}
-	}
+        if (c == '“')
+        {
+            if (bracketStack.TryPeek(out var top) && top.OpenChar == '„')
+                bracketStack.Pop();
+            else
+                bracketStack.Push((c, token));
 
-	private void ProcessCharToken(
-		Token token,
-		Sentence sentence,
-		Stack<(char OpenChar, Token Token)> bracketStack,
-		List<Token> doubleQuotes,
-		List<Token> singleQuotes)
-	{
-		char c = token.Text[0];
+            return;
+        }
 
-		if (OpenBrackets.Contains(c))
-		{
-			bracketStack.Push((c, token));
-		}
-		else if (CloseBrackets.Contains(c))
-		{
-			if (bracketStack.TryPeek(out var top) && BracketPairs[top.OpenChar] == c)
-			{
-				bracketStack.Pop();
-			}
-		}
-		else if (c == '"')
-		{
-			doubleQuotes.Add(token);
-		}
-		else if (c == '\'')
-		{
-			if (IsLikelyQuote(token, sentence))
-			{
-				singleQuotes.Add(token);
-			}
-		}
-	}
+        if (_openBrackets.Contains(c))
+        {
+            bracketStack.Push((c, token));
+            return;
+        }
 
-	private IEnumerable<TextIssue> FinalizeBracketChecks(Stack<(char OpenChar, Token Token)> stack)
-	{
-		while (stack.Count > 0)
-		{
-			var unclosed = stack.Pop();
-			var args = new Dictionary<string, string> { { "char", unclosed.OpenChar.ToString() } };
+        if (_closeBrackets.Contains(c))
+        {
+            if (bracketStack.TryPeek(out var top) && _bracketPairs[top.OpenChar] == c)
+            {
+                bracketStack.Pop();
+            }
+            else if (TryPopMatchingFromStack(bracketStack, c, out List<(char OpenChar, Token Token)>? skippedOpens))
+            {
+                foreach (var unmatchedOpen in skippedOpens!)
+                    EmitUnmatchedOpen(unmatchedOpen.Token, unmatchedOpen.OpenChar, collector);
+            }
+            else
+            {
+                EmitUnmatchedClose(token, c, collector);
+            }
 
-			yield return CreateIssueWithArgs(unclosed.Token, UnmatchedOpenId, args, string.Empty);
-		}
-	}
+            return;
+        }
 
-	private IEnumerable<TextIssue> FinalizeQuoteChecks(List<Token> doubleQuotes, List<Token> singleQuotes, Sentence sentence)
-	{
-		if (doubleQuotes.Count % 2 != 0)
-		{
-			var lastQuote = doubleQuotes.Last();
-			var args = new Dictionary<string, string> { { "char", "\"" } };
+        if (c == '"')
+        {
+            doubleQuotes.Add(token);
+            return;
+        }
 
-			var suggestion = GuessCorrectQuote(lastQuote, sentence, "«", "»");
-			yield return CreateIssueWithArgs(lastQuote, UnpairedQuoteId, args, suggestion, string.Empty);
-		}
+        if (c == '\'' && IsLikelyQuote(paragraphTokens, localIndex))
+            singleQuotes.Add(token);
+    }
 
-		if (singleQuotes.Count % 2 != 0)
-		{
-			var lastQuote = singleQuotes.Last();
-			var args = new Dictionary<string, string> { { "char", "'" } };
+    private void FinalizeUnmatchedOpenBrackets(
+        Stack<(char OpenChar, Token Token)> stack,
+        IDiagnosticCollector collector)
+    {
+        while (stack.Count > 0)
+        {
+            (char openChar, Token token) = stack.Pop();
+            EmitUnmatchedOpen(token, openChar, collector);
+        }
+    }
 
-			var suggestion = GuessCorrectQuote(lastQuote, sentence, "‘", "’");
-			yield return CreateIssueWithArgs(lastQuote, UnpairedQuoteId, args, suggestion, string.Empty);
-		}
-	}
+    private void FinalizeQuoteChecks(
+        List<Token> doubleQuotes,
+        List<Token> singleQuotes,
+        IReadOnlyList<Token> paragraphTokens,
+        int paragraphTokenOffset,
+        IDiagnosticCollector collector)
+    {
+        if (doubleQuotes.Count % 2 != 0)
+        {
+            Token lastQuote = doubleQuotes[^1];
+            int localIdx = lastQuote.DocumentIndex - paragraphTokenOffset;
+            string suggestion = GuessCorrectQuote(paragraphTokens, localIdx, "«", "»");
+            var args = new Dictionary<string, string>(StringComparer.Ordinal) { ["char"] = "\"" };
 
-	private string GuessCorrectQuote(Token quoteToken, Sentence sentence, string openVariant, string closeVariant)
-	{
-		var prev = sentence.GetPreviousToken(quoteToken);
-		var next = sentence.GetNextToken(quoteToken);
+            ReportFixes(
+                collector,
+                lastQuote,
+                UkrainianRuleCatalog.StructuralUnpairedQuoteId,
+                [
+                    SuggestedFix.Replace(lastQuote.Span, suggestion, 0.80f),
+                    SuggestedFix.Delete(lastQuote.Span, "fix.delete_symbol", 0.65f)
+                ],
+                args);
+        }
 
-		bool spaceBefore = prev == null || prev.Type == TokenType.Whitespace;
-		bool spaceAfter = next == null || next.Type == TokenType.Whitespace;
+        if (singleQuotes.Count % 2 != 0)
+        {
+            Token lastQuote = singleQuotes[^1];
+            int localIdx = lastQuote.DocumentIndex - paragraphTokenOffset;
+            string suggestion = GuessCorrectQuote(paragraphTokens, localIdx, "‘", "’");
+            var args = new Dictionary<string, string>(StringComparer.Ordinal) { ["char"] = "'" };
 
-		if (spaceBefore && !spaceAfter) return openVariant;
+            ReportFixes(
+                collector,
+                lastQuote,
+                UkrainianRuleCatalog.StructuralUnpairedQuoteId,
+                [
+                    SuggestedFix.Replace(lastQuote.Span, suggestion, 0.80f),
+                    SuggestedFix.Delete(lastQuote.Span, "fix.delete_symbol", 0.65f)
+                ],
+                args);
+        }
+    }
 
-		if (!spaceBefore && spaceAfter) return closeVariant;
+    private void EmitUnmatchedOpen(Token token, char openChar, IDiagnosticCollector collector)
+    {
+        var args = new Dictionary<string, string>(StringComparer.Ordinal) { ["char"] = openChar.ToString() };
+        ReportFixes(
+            collector,
+            token,
+            UkrainianRuleCatalog.StructuralUnmatchedOpenId,
+            [SuggestedFix.Delete(token.Span, "fix.delete_symbol", 0.85f)],
+            args);
+    }
 
-		if (!spaceBefore && next?.Type == TokenType.Punctuation) return closeVariant;
+    private void EmitUnmatchedClose(Token token, char closeChar, IDiagnosticCollector collector)
+    {
+        var args = new Dictionary<string, string>(StringComparer.Ordinal) { ["char"] = closeChar.ToString() };
+        ReportFixes(
+            collector,
+            token,
+            UkrainianRuleCatalog.StructuralUnmatchedCloseId,
+            [SuggestedFix.Delete(token.Span, "fix.delete_symbol", 0.85f)],
+            args);
+    }
 
-		return openVariant;
-	}
+    private static bool TryPopMatchingFromStack(
+        Stack<(char OpenChar, Token Token)> stack,
+        char closeChar,
+        out List<(char OpenChar, Token Token)>? skippedOpens)
+    {
+        skippedOpens = null;
+        if (stack.Count == 0)
+            return false;
 
-	private bool IsLikelyQuote(Token token, Sentence sentence)
-	{
-		var prev = sentence.GetPreviousToken(token);
-		var next = sentence.GetNextToken(token);
+        var buffer = new List<(char OpenChar, Token Token)>();
+        while (stack.Count > 0)
+        {
+            var top = stack.Pop();
+            if (_bracketPairs[top.OpenChar] == closeChar)
+            {
+                skippedOpens = buffer;
+                return true;
+            }
 
-		bool insideWord = (prev?.Type == TokenType.Word && next?.Type == TokenType.Word);
-		return !insideWord;
-	}
+            buffer.Add(top);
+        }
 
-	private TextIssue CreateIssueWithArgs(Token token, string ruleId, Dictionary<string, string> args, params string[] suggestions)
-	{
-		var rule = GetRule(ruleId);
+        for (int i = buffer.Count - 1; i >= 0; i--)
+            stack.Push(buffer[i]);
 
-		return new TextIssue
-		{
-			RuleId = rule.Id,
-			Category = rule.Category,
-			Severity = rule.Severity,
-			Start = token.Start,
-			End = token.End,
-			Original = token.Text,
-			Suggestions = suggestions.ToList(),
-			MessageArgs = args
-		};
-	}
+        return false;
+    }
+
+    private static string GuessCorrectQuote(
+        IReadOnlyList<Token> tokens,
+        int localIndex,
+        string openVariant,
+        string closeVariant)
+    {
+        Token? prev = (uint)(localIndex - 1) < (uint)tokens.Count ? tokens[localIndex - 1] : null;
+        Token? next = (uint)(localIndex + 1) < (uint)tokens.Count ? tokens[localIndex + 1] : null;
+
+        bool spaceBefore = prev is null || prev.IsWhitespaceOrNewLine;
+        bool spaceAfter = next is null || next.IsWhitespaceOrNewLine;
+
+        if (spaceBefore && !spaceAfter)
+            return openVariant;
+
+        if (!spaceBefore && (spaceAfter || next?.Kind == TokenKind.Punctuation))
+            return closeVariant;
+
+        return openVariant;
+    }
+
+    private static bool IsLikelyQuote(IReadOnlyList<Token> tokens, int localIndex)
+    {
+        Token? prev = (uint)(localIndex - 1) < (uint)tokens.Count ? tokens[localIndex - 1] : null;
+        Token? next = (uint)(localIndex + 1) < (uint)tokens.Count ? tokens[localIndex + 1] : null;
+
+        bool insideWord = prev?.Kind == TokenKind.Word && next?.Kind == TokenKind.Word;
+        return !insideWord;
+    }
 }

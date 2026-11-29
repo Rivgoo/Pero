@@ -1,42 +1,59 @@
-﻿using Pero.Abstractions.Models;
+using Pero.Core.Document;
+using Pero.Core.Morphology;
 using Pero.Languages.Uk_UA.Models.Morphology;
 
 namespace Pero.Languages.Uk_UA.Extensions;
 
 /// <summary>
-/// Provides fluent extension methods for fast and readable morphology checks in rules.
-/// Safely downcasts IMorphologicalTag to UkMorphologyTag.
+/// Allocation-free extension helpers reading disambiguated morphology from <see cref="IMorphologyLayer"/>.
 /// </summary>
 public static class MorphologyExtensions
 {
-	public static bool Is(this Token token, PartOfSpeech pos)
-	{
-		return token.Morph?.Tag is UkMorphologyTag tag && tag.PartOfSpeech == pos;
-	}
+    public static MorphologicalEntry? GetResolvedMorph(this AnalyzedDocument document, Token token)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(token);
 
-	public static bool Has(this Token token, GrammarCase grammarCase)
-	{
-		return token.Morph?.Tag is UkMorphologyTag tag && tag.Case == grammarCase;
-	}
+        return document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? layer)
+            ? layer.GetResolved(token.DocumentIndex)
+            : null;
+    }
 
-	public static bool Has(this Token token, GrammarGender gender)
-	{
-		return token.Morph?.Tag is UkMorphologyTag tag && tag.Gender == gender;
-	}
+    public static IReadOnlyList<MorphologicalEntry> GetMorphCandidates(this AnalyzedDocument document, Token token)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(token);
 
-	public static bool Has(this Token token, GrammarNumber number)
-	{
-		return token.Morph?.Tag is UkMorphologyTag tag && tag.Number == number;
-	}
+        return document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? layer)
+            ? layer.GetCandidates(token.DocumentIndex)
+            : [];
+    }
 
-	public static bool HasFeature(this Token token, GrammarFeatures feature)
-	{
-		if (token.Morph?.Tag is not UkMorphologyTag tag) return false;
-		return (tag.Features & feature) == feature;
-	}
+    public static bool IsWordKnown(this AnalyzedDocument document, Token token)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(token);
 
-	public static bool IsUnknown(this Token token)
-	{
-		return token.Type == TokenType.Word && token.Morph == null;
-	}
+        return token.Kind == TokenKind.Word &&
+               document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? layer) &&
+               layer.IsKnownWord(token.DocumentIndex);
+    }
+
+    public static UkMorphologyTag? GetUkTag(this MorphologicalEntry? entry) =>
+        entry?.Tag as UkMorphologyTag;
+
+    public static bool Is(this AnalyzedDocument document, Token token, PartOfSpeech pos) =>
+        document.GetResolvedMorph(token)?.Tag is UkMorphologyTag tag && tag.PartOfSpeech == pos;
+
+    public static bool Has(this AnalyzedDocument document, Token token, GrammarCase grammarCase) =>
+        document.GetResolvedMorph(token)?.Tag is UkMorphologyTag tag && tag.Case == grammarCase;
+
+    public static bool Has(this AnalyzedDocument document, Token token, GrammarGender gender) =>
+        document.GetResolvedMorph(token)?.Tag is UkMorphologyTag tag && tag.Gender == gender;
+
+    public static bool Has(this AnalyzedDocument document, Token token, GrammarNumber number) =>
+        document.GetResolvedMorph(token)?.Tag is UkMorphologyTag tag && tag.Number == number;
+
+    public static bool HasFeature(this AnalyzedDocument document, Token token, GrammarFeatures feature) =>
+        document.GetResolvedMorph(token)?.Tag is UkMorphologyTag tag && (tag.Features & feature) == feature;
 }

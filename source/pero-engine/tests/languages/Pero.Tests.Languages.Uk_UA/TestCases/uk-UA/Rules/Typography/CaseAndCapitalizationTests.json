@@ -1,0 +1,49 @@
+{
+  "description": "Golden suite for CaseAndCapitalizationAnalyzer covering sentence start, mixed/inverted case, brand exceptions, and EC-03 leading whitespace before dash.",
+  "cases": [
+    {
+      "name": "POS: Lowercase sentence start",
+      "text": "привіт світ.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_CASE_SENTENCE_START", "category": "Style", "severity": "Warning", "original": "привіт", "start": 0, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "Привіт" }], "expectedTextAfterTopFix": "Привіт світ." }
+      ]
+    },
+    {
+      "name": "POS: Mixed internal case mid-sentence normalized to lowercase",
+      "text": "Слово ПРивіт тут.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_CASE_MIXED", "category": "Style", "severity": "Warning", "original": "ПРивіт", "start": 6, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "привіт" }], "expectedTextAfterTopFix": "Слово привіт тут." }
+      ]
+    },
+    {
+      "name": "POS: Mixed case at sentence start normalized to Title Case",
+      "text": "ПРивіт тут.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_CASE_MIXED", "category": "Style", "severity": "Warning", "original": "ПРивіт", "start": 0, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "Привіт" }], "expectedTextAfterTopFix": "Привіт тут." }
+      ]
+    },
+    {
+      "name": "POS: Inverted CapsLock case mid-sentence",
+      "text": "Слово пРИВІТ тут.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_CASE_INVERTED", "category": "Style", "severity": "Warning", "original": "пРИВІТ", "start": 6, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "Привіт" }], "expectedTextAfterTopFix": "Слово Привіт тут." }
+      ]
+    },
+    {
+      "name": "NEG: EC-03 direct speech attribution starting with whitespace before em-dash",
+      "text": "Сонце світить. — сказав він.",
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Ellipsis continuation and soft line wrap",
+      "text": "Він мовчав... і тоді пішов.\nПерше слово\nдруге слово.",
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Technical & Ukrainian brand casing exceptions",
+      "text": "Працюють iPhone, iOS, macOS, GitHub, TypeScript і ПриватБанк.",
+      "disabledRules": ["UK_UA_SPELLING_ERROR", "UK_UA_SPELLING_UNKNOWN_WORD"],
+      "diagnostics": []
+    }
+  ]
+}

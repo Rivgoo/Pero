@@ -1,7 +1,8 @@
-﻿public class Program
+namespace Pero.WasmHost;
+
+public static class Program
 {
-	public static void Main()
-	{
-		Console.WriteLine("Pero Engine: Runtime Initialized");
-	}
+    public static void Main()
+    {
+    }
 }

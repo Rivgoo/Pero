@@ -1,9 +1,7 @@
-﻿namespace Pero.Tests.Languages.Uk_UA.Components.Spelling;
+namespace Pero.Tests.Languages.Uk_UA.Components.Spelling;
 
-public partial class UkrainianSpellCheckerTests
+public sealed class SpellingTestSuite
 {
-	public class SpellingTestSuite
-	{
-		public List<SpellingTestCase> Cases { get; set; } = new();
-	}
+    public string? Description { get; set; }
+    public List<SpellingTestCase> Cases { get; init; } = [];
 }

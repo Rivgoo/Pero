@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -19,7 +19,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x 
+          dotnet-version: 11.0.x
 
       - name: Install WASM Workload
         run: dotnet workload install wasm-tools
@@ -39,18 +39,18 @@ jobs:
         id: zip
         run: |
           cd source/pero-browser
-          
+
           VER=$(grep '"version":' public/manifest.json | cut -d '"' -f 4)
-          
+
           FOLDER_NAME="Pero_v${VER}"
           ZIP_NAME="${FOLDER_NAME}.zip"
-          
+
           mv dist $FOLDER_NAME
-          
+
           zip -r $ZIP_NAME $FOLDER_NAME
-          
+
           mv $ZIP_NAME ../../$ZIP_NAME
-          
+
           echo "filename=${ZIP_NAME}" >> $GITHUB_OUTPUT
           echo "version=${VER}" >> $GITHUB_OUTPUT
 

@@ -1,20 +1,29 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
-	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
-		<ImplicitUsings>enable</ImplicitUsings>
-		<Nullable>enable</Nullable>
-	</PropertyGroup>
+  <PropertyGroup>
+    <PeroStrictMode>true</PeroStrictMode>
+  </PropertyGroup>
 
-	<ItemGroup>
-		<ProjectReference Include="..\..\Pero.Abstractions\Pero.Abstractions.csproj" />
-		<ProjectReference Include="..\..\Pero.Kernel\Pero.Kernel.csproj" />
-	</ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pero.Tests.Languages.Uk_UA" />
+  </ItemGroup>
 
-	<ItemGroup>
-		<EmbeddedResource Include="Resources\uk_UA.perodic" />
-		<EmbeddedResource Include="Resources\uk_UA.perongram" />
-		<EmbeddedResource Include="Resources\uk_UA_segmentation.json" />
-	</ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Pero.Core\Pero.Core.csproj" />
+    <ProjectReference Include="..\..\Pero.Engine\Pero.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\uk_UA.perodic" />
+    <EmbeddedResource Include="Resources\uk_UA.perongram" />
+    <EmbeddedResource Include="Resources\segmentation.json" />
+    <EmbeddedResource Include="Resources\reduplications.json" />
+    <EmbeddedResource Include="Resources\artifacts.json" />
+    <EmbeddedResource Include="Resources\numbers_units.json" />
+    <EmbeddedResource Include="Resources\capitalization_exceptions.json" />
+    <EmbeddedResource Include="Resources\morphology_agreement.json" />
+    <EmbeddedResource Include="Resources\penalty_matrix.json" />
+    <EmbeddedResource Include="Resources\spelling_scoring.json" />
+  </ItemGroup>
 
 </Project>

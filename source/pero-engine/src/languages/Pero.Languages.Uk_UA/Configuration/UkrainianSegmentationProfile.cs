@@ -1,45 +1,43 @@
-﻿using System.Reflection;
-using System.Text.Json;
-using Pero.Abstractions.Contracts;
+using System.Collections.Frozen;
+using Pero.Core.Common.Guards;
 
 namespace Pero.Languages.Uk_UA.Configuration;
 
-public class UkrainianSegmentationProfile : ISegmentationProfile
+public sealed class UkrainianSegmentationProfile : IUkrainianSegmentationProfile
 {
-	public IReadOnlySet<string> Terminators { get; }
-	public IReadOnlySet<string> ClosingQuotes { get; }
-	public IReadOnlySet<string> StructuralAbbreviations { get; }
-	public IReadOnlySet<string> TitleAbbreviations { get; }
-	public IReadOnlySet<string> UnitAbbreviations { get; }
+    private UkrainianSegmentationProfile(
+        FrozenSet<string> terminators,
+        FrozenSet<string> closingQuotes,
+        FrozenSet<string> structuralAbbreviations,
+        FrozenSet<string> titleAbbreviations,
+        FrozenSet<string> unitAbbreviations,
+        FrozenSet<string> compoundTokens)
+    {
+        Terminators = terminators;
+        ClosingQuotes = closingQuotes;
+        StructuralAbbreviations = structuralAbbreviations;
+        TitleAbbreviations = titleAbbreviations;
+        UnitAbbreviations = unitAbbreviations;
+        CompoundTokens = compoundTokens;
+    }
 
-	public UkrainianSegmentationProfile()
-	{
-		var assembly = Assembly.GetExecutingAssembly();
-		using var stream = assembly.GetManifestResourceStream("Pero.Languages.Uk_UA.Resources.uk_UA_segmentation.json");
+    public IReadOnlySet<string> Terminators { get; }
+    public IReadOnlySet<string> ClosingQuotes { get; }
+    public IReadOnlySet<string> StructuralAbbreviations { get; }
+    public IReadOnlySet<string> TitleAbbreviations { get; }
+    public IReadOnlySet<string> UnitAbbreviations { get; }
+    public IReadOnlySet<string> CompoundTokens { get; }
 
-		if (stream == null)
-		{
-			throw new FileNotFoundException("Segmentation profile resource 'uk_UA_segmentation.json' not found.");
-		}
+    internal static UkrainianSegmentationProfile FromDto(SegmentationAssetDto dto)
+    {
+        Guard.NotNull(dto);
 
-		var dto = JsonSerializer.Deserialize(
-			stream,
-			UkrainianSegmentationContext.Default.SegmentationProfileDto
-		) ?? throw new InvalidOperationException("Failed to parse segmentation profile.");
-
-		Terminators = new HashSet<string>(dto.Terminators, StringComparer.Ordinal);
-		ClosingQuotes = new HashSet<string>(dto.ClosingQuotes, StringComparer.Ordinal);
-		StructuralAbbreviations = new HashSet<string>(dto.StructuralAbbreviations, StringComparer.OrdinalIgnoreCase);
-		TitleAbbreviations = new HashSet<string>(dto.TitleAbbreviations, StringComparer.OrdinalIgnoreCase);
-		UnitAbbreviations = new HashSet<string>(dto.UnitAbbreviations, StringComparer.OrdinalIgnoreCase);
-	}
-}
-
-internal class SegmentationProfileDto
-{
-	public List<string> Terminators { get; set; } = new();
-	public List<string> ClosingQuotes { get; set; } = new();
-	public List<string> StructuralAbbreviations { get; set; } = new();
-	public List<string> TitleAbbreviations { get; set; } = new();
-	public List<string> UnitAbbreviations { get; set; } = new();
+        return new UkrainianSegmentationProfile(
+            dto.Terminators.ToFrozenSet(StringComparer.Ordinal),
+            dto.ClosingQuotes.ToFrozenSet(StringComparer.Ordinal),
+            dto.StructuralAbbreviations.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.TitleAbbreviations.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.UnitAbbreviations.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.CompoundTokens.ToFrozenSet(StringComparer.OrdinalIgnoreCase));
+    }
 }

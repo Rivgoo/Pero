@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Pero.Core\Pero.Core.csproj" />
+    <ProjectReference Include="..\Pero.Testing.Shared\Pero.Testing.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

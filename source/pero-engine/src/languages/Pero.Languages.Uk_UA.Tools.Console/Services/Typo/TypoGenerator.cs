@@ -1,57 +1,61 @@
-﻿using Pero.Kernel.Dictionaries;
+using Pero.Core.Lexicon;
+using Pero.Languages.Uk_UA.Models.Morphology;
 using Pero.Languages.Uk_UA.Tools.Console.Services.Typo.Strategies;
 
 namespace Pero.Languages.Uk_UA.Tools.Console.Services.Typo;
 
-public class TypoGenerator
+public sealed class TypoGenerator
 {
-	private readonly FstSuffixDictionary<UkMorphologyTag> _dictionary;
-	private readonly IReadOnlyList<ITypoStrategy> _strategies;
-	private readonly Random _random;
+    private readonly IMorphologicalLexicon<UkMorphologyTag> _lexicon;
+    private readonly ITypoStrategy[] _strategies;
+    private readonly Random _random;
 
-	public TypoGenerator(FstSuffixDictionary<UkMorphologyTag> dictionary)
-	{
-		_dictionary = dictionary;
-		_random = new Random();
+    public TypoGenerator(IMorphologicalLexicon<UkMorphologyTag> lexicon, Random? random = null)
+    {
+        ArgumentNullException.ThrowIfNull(lexicon);
 
-		_strategies = new List<ITypoStrategy>
-		{
-			new PhoneticVowelStrategy(),
-			new PhoneticConsonantStrategy(),
-			new GeminationStrategy(),
-			new SimplificationStrategy(),
-			new ApostropheStrategy(),
-			new SoftSignStrategy(),
-			new PrefixStrategy(),
-			new ForeignWordStrategy(),
-			new SurzhykSuffixStrategy(),
-			new KeyboardTypoStrategy(),
-			new HomoglyphStrategy()
-		};
-	}
+        _lexicon = lexicon;
+        _random = random ?? Random.Shared;
+        _strategies =
+        [
+            new PhoneticVowelStrategy(),
+            new PhoneticConsonantStrategy(),
+            new GeminationStrategy(),
+            new SimplificationStrategy(),
+            new ApostropheStrategy(),
+            new SoftSignStrategy(),
+            new PrefixStrategy(),
+            new ForeignWordStrategy(),
+            new SurzhykSuffixStrategy(),
+            new KeyboardTypoStrategy(),
+            new HomoglyphStrategy()
+        ];
+    }
 
-	public (string Typo, string Type)? Generate(string word)
-	{
-		if (string.IsNullOrWhiteSpace(word) || word.Length < 4) return null;
+    public (string Typo, string Type)? Generate(string word)
+    {
+        if (string.IsNullOrWhiteSpace(word) || word.Length < 4)
+            return null;
 
-		var shuffledStrategies = _strategies.OrderBy(x => _random.Next()).ToList();
+        Span<int> order = stackalloc int[_strategies.Length];
+        for (int i = 0; i < order.Length; i++)
+            order[i] = i;
 
-		foreach (var strategy in shuffledStrategies)
-		{
-			for (int attempt = 0; attempt < 3; attempt++)
-			{
-				if (strategy.TryGenerate(word, _random, out var typo, out var category))
-				{
-					if (IsInvalidWord(typo)) return (typo, category);
-				}
-			}
-		}
+        _random.Shuffle(order);
 
-		return null;
-	}
+        foreach (int index in order)
+        {
+            ITypoStrategy strategy = _strategies[index];
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                if (strategy.TryGenerate(word, _random, out string typo, out string category) && IsInvalidWord(typo))
+                    return (typo, category);
+            }
+        }
 
-	private bool IsInvalidWord(string typo)
-	{
-		return !_dictionary.Analyze(typo).Any();
-	}
+        return null;
+    }
+
+    private bool IsInvalidWord(string typo) =>
+        !_lexicon.Contains(typo.AsSpan());
 }

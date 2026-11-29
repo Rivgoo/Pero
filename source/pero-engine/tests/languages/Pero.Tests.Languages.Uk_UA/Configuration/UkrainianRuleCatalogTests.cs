@@ -1,0 +1,65 @@
+using Pero.Core.Diagnostics;
+using Pero.Core.Identity;
+using Pero.Languages.Uk_UA;
+using Pero.Tests.Languages.Uk_UA.Fixtures;
+
+namespace Pero.Tests.Languages.Uk_UA.Configuration;
+
+[Collection(UkrainianEngineCollection.Name)]
+public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
+{
+    [Fact]
+    public void AllRules_Contain41UniqueDescriptors_AndMatchInitializedEngineMetadata()
+    {
+        UkrainianRuleCatalog.AllRules.Should().HaveCount(41);
+        UkrainianRuleCatalog.AllRules.Select(static r => r.Id).Should().OnlyHaveUniqueItems();
+        UkrainianRuleCatalog.AllRules.Should().AllSatisfy(static r =>
+        {
+            r.Id.Value.Should().StartWith("UK_UA_");
+            r.ArbitrationPriority.Should().BeInRange(1, 99);
+        });
+
+        fixture.Metadata.Rules.Should().BeEquivalentTo(UkrainianRuleCatalog.AllRules);
+
+        foreach (RuleDescriptor descriptor in UkrainianRuleCatalog.AllRules)
+            UkrainianRuleCatalog.Get(descriptor.Id).Should().Be(descriptor);
+    }
+
+    [Fact]
+    public void ArbitrationPriorityTiers_MaintainStrictDomainPrecedenceOrder()
+    {
+        int wrongLayout = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactWrongLayoutId).ArbitrationPriority;
+        int homoglyph = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactHomoglyphId).ArbitrationPriority;
+        int camelCase = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingCamelCaseId).ArbitrationPriority;
+        int gluedWords = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingGluedWordsId).ArbitrationPriority;
+        int phraseDup = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.DuplicationPhraseId).ArbitrationPriority;
+        int spellingError = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingErrorId).ArbitrationPriority;
+        int unknownWord = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingUnknownWordId).ArbitrationPriority;
+        int spaceBefore = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctSpaceBeforeId).ArbitrationPriority;
+        int mixedCase = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.CaseMixedId).ArbitrationPriority;
+        int excessiveExcl = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctExcessiveExclamationId).ArbitrationPriority;
+
+        wrongLayout.Should().BeGreaterThan(homoglyph);
+        homoglyph.Should().BeGreaterThan(camelCase);
+        camelCase.Should().BeGreaterThan(gluedWords);
+        gluedWords.Should().BeGreaterThan(phraseDup);
+        phraseDup.Should().BeGreaterThan(spellingError);
+        spellingError.Should().BeGreaterThan(unknownWord);
+        unknownWord.Should().BeGreaterThan(spaceBefore);
+        spaceBefore.Should().BeGreaterThan(mixedCase);
+        mixedCase.Should().BeGreaterThan(excessiveExcl);
+
+        // Defect 12 Regression Proof: SpellingError must be Error, SpellingUnknownWord must be Warning
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingErrorId).DefaultSeverity.Should().Be(DiagnosticSeverity.Error);
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingUnknownWordId).DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
+    }
+
+    [Fact]
+    public void RulesById_ContainsAllDeclaredIds()
+    {
+        IReadOnlyDictionary<RuleId, RuleDescriptor> byId = UkrainianRuleCatalog.RulesById;
+        byId.Should().HaveCount(41);
+        byId.ContainsKey(UkrainianRuleCatalog.NumWrongDashRangeId).Should().BeTrue();
+        byId.ContainsKey(UkrainianRuleCatalog.StructuralUnmatchedCloseId).Should().BeTrue();
+    }
+}

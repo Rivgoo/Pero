@@ -1,0 +1,205 @@
+{
+  "description": "Exhaustive tests for standard non-prose entity detectors (URLs, emails, paths, filenames, network IDs, dates, currencies).",
+  "cases": [
+    {
+      "name": "Only Prose Text",
+      "input": "Just a normal sentence with some punctuation!",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Just a normal sentence with some punctuation!", "start": 0, "length": 45 }
+      ]
+    },
+    {
+      "name": "Date Formats (Dots and Dashes)",
+      "input": "Event is on 12.05.2024 or maybe 2024-05-13.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Event is on ", "start": 0, "length": 12 },
+        { "kind": "ProtectedEntity", "entityKind": "Date", "text": "12.05.2024", "start": 12, "length": 10 },
+        { "kind": "Prose", "entityKind": "None", "text": " or maybe ", "start": 22, "length": 10 },
+        { "kind": "ProtectedEntity", "entityKind": "Date", "text": "2024-05-13", "start": 32, "length": 10 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 42, "length": 1 }
+      ]
+    },
+    {
+      "name": "Time Formats",
+      "input": "Meeting at 14:30 or 08:00 AM.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Meeting at ", "start": 0, "length": 11 },
+        { "kind": "ProtectedEntity", "entityKind": "Time", "text": "14:30", "start": 11, "length": 5 },
+        { "kind": "Prose", "entityKind": "None", "text": " or ", "start": 16, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "Time", "text": "08:00 AM", "start": 20, "length": 8 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 28, "length": 1 }
+      ]
+    },
+    {
+      "name": "Currency and Numbers with Decimals/Thousands",
+      "input": "Price is $1,500.99 or 1 500,00 ₴.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Price is ", "start": 0, "length": 9 },
+        { "kind": "ProtectedEntity", "entityKind": "Currency", "text": "$1,500.99", "start": 9, "length": 9 },
+        { "kind": "Prose", "entityKind": "None", "text": " or ", "start": 18, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "Currency", "text": "1 500,00 ₴", "start": 22, "length": 10 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 32, "length": 1 }
+      ]
+    },
+    {
+      "name": "IP and MAC Addresses",
+      "input": "Server 192.168.1.100 has MAC 00:1A:2B:3C:4D:5E.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Server ", "start": 0, "length": 7 },
+        { "kind": "ProtectedEntity", "entityKind": "IpAddress", "text": "192.168.1.100", "start": 7, "length": 13 },
+        { "kind": "Prose", "entityKind": "None", "text": " has MAC ", "start": 20, "length": 9 },
+        { "kind": "ProtectedEntity", "entityKind": "MacAddress", "text": "00:1A:2B:3C:4D:5E", "start": 29, "length": 17 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 46, "length": 1 }
+      ]
+    },
+    {
+      "name": "Phone Numbers (International)",
+      "input": "Call +380 (44) 123-45-67 or +1-800-555-0199.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Call ", "start": 0, "length": 5 },
+        { "kind": "ProtectedEntity", "entityKind": "PhoneNumber", "text": "+380 (44) 123-45-67", "start": 5, "length": 19 },
+        { "kind": "Prose", "entityKind": "None", "text": " or ", "start": 24, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "PhoneNumber", "text": "+1-800-555-0199", "start": 28, "length": 15 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 43, "length": 1 }
+      ]
+    },
+    {
+      "name": "Software Versions and GUIDs",
+      "input": "Update to v2.0.0-rc.1 with key 123e4567-e89b-12d3-a456-426614174000.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Update to ", "start": 0, "length": 10 },
+        { "kind": "ProtectedEntity", "entityKind": "VersionNumber", "text": "v2.0.0-rc.1", "start": 10, "length": 11 },
+        { "kind": "Prose", "entityKind": "None", "text": " with key ", "start": 21, "length": 10 },
+        { "kind": "ProtectedEntity", "entityKind": "Guid", "text": "123e4567-e89b-12d3-a456-426614174000", "start": 31, "length": 36 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 67, "length": 1 }
+      ]
+    },
+    {
+      "name": "Hex Colors and Dimensions",
+      "input": "Change color to #FFAA00 on a 1920x1080 screen.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Change color to ", "start": 0, "length": 16 },
+        { "kind": "ProtectedEntity", "entityKind": "HexColor", "text": "#FFAA00", "start": 16, "length": 7 },
+        { "kind": "Prose", "entityKind": "None", "text": " on a ", "start": 23, "length": 6 },
+        { "kind": "ProtectedEntity", "entityKind": "Dimensions", "text": "1920x1080", "start": 29, "length": 9 },
+        { "kind": "Prose", "entityKind": "None", "text": " screen.", "start": 38, "length": 8 }
+      ]
+    },
+    {
+      "name": "Markdown Formatting",
+      "input": "This is **bold** and __italic__ or ~~strikethrough~~.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "This is ", "start": 0, "length": 8 },
+        { "kind": "ProtectedEntity", "entityKind": "MarkdownFormat", "text": "**bold**", "start": 8, "length": 8 },
+        { "kind": "Prose", "entityKind": "None", "text": " and ", "start": 16, "length": 5 },
+        { "kind": "ProtectedEntity", "entityKind": "MarkdownFormat", "text": "__italic__", "start": 21, "length": 10 },
+        { "kind": "Prose", "entityKind": "None", "text": " or ", "start": 31, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "MarkdownFormat", "text": "~~strikethrough~~", "start": 35, "length": 17 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 52, "length": 1 }
+      ]
+    },
+    {
+      "name": "GPS Coordinates",
+      "input": "Meet at 48.858093, 2.294694 today.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Meet at ", "start": 0, "length": 8 },
+        { "kind": "ProtectedEntity", "entityKind": "Coordinates", "text": "48.858093, 2.294694", "start": 8, "length": 19 },
+        { "kind": "Prose", "entityKind": "None", "text": " today.", "start": 27, "length": 7 }
+      ]
+    },
+    {
+      "name": "COMPLEX MIX: Server Log Simulation",
+      "input": "Node v1.4.2-beta rebooted. IP: 192.168.0.1 (MAC: AA:BB:CC:DD:EE:FF).",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Node ", "start": 0, "length": 5 },
+        { "kind": "ProtectedEntity", "entityKind": "VersionNumber", "text": "v1.4.2-beta", "start": 5, "length": 11 },
+        { "kind": "Prose", "entityKind": "None", "text": " rebooted. IP: ", "start": 16, "length": 15 },
+        { "kind": "ProtectedEntity", "entityKind": "IpAddress", "text": "192.168.0.1", "start": 31, "length": 11 },
+        { "kind": "Prose", "entityKind": "None", "text": " (MAC: ", "start": 42, "length": 7 },
+        { "kind": "ProtectedEntity", "entityKind": "MacAddress", "text": "AA:BB:CC:DD:EE:FF", "start": 49, "length": 17 },
+        { "kind": "Prose", "entityKind": "None", "text": ").", "start": 66, "length": 2 }
+      ]
+    },
+    {
+      "name": "COMPLEX MIX: Financial Transaction",
+      "input": "On 15.10.2023 at 18:45, transfer $500.00 to 0x71C7656EC7ab88b098defB751B7401B5f6d8976F.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "On ", "start": 0, "length": 3 },
+        { "kind": "ProtectedEntity", "entityKind": "Date", "text": "15.10.2023", "start": 3, "length": 10 },
+        { "kind": "Prose", "entityKind": "None", "text": " at ", "start": 13, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "Time", "text": "18:45", "start": 17, "length": 5 },
+        { "kind": "Prose", "entityKind": "None", "text": ", transfer ", "start": 22, "length": 11 },
+        { "kind": "ProtectedEntity", "entityKind": "Currency", "text": "$500.00", "start": 33, "length": 7 },
+        { "kind": "Prose", "entityKind": "None", "text": " to ", "start": 40, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "CryptoWallet", "text": "0x71C7656EC7ab88b098defB751B7401B5f6d8976F", "start": 44, "length": 42 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 86, "length": 1 }
+      ]
+    },
+    {
+      "name": "FILE PATHS: Standard Windows and Unix",
+      "input": "Check C:\\Windows\\System32 or /usr/local/bin/script.sh file.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Check ", "start": 0, "length": 6 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "C:\\Windows\\System32", "start": 6, "length": 19 },
+        { "kind": "Prose", "entityKind": "None", "text": " or ", "start": 25, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "/usr/local/bin/script.sh", "start": 29, "length": 24 },
+        { "kind": "Prose", "entityKind": "None", "text": " file.", "start": 53, "length": 6 }
+      ]
+    },
+    {
+      "name": "FILE PATHS: Deeply nested Unix with dots",
+      "input": "Logs in /var/log/nginx/access.log.1 are huge.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Logs in ", "start": 0, "length": 8 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "/var/log/nginx/access.log.1", "start": 8, "length": 27 },
+        { "kind": "Prose", "entityKind": "None", "text": " are huge.", "start": 35, "length": 10 }
+      ]
+    },
+    {
+      "name": "FILE PATHS: Comma-separated list with Windows drives",
+      "input": "Compare C:\\a.txt, D:\\backup\\b.txt, and /tmp/c.txt.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Compare ", "start": 0, "length": 8 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "C:\\a.txt", "start": 8, "length": 8 },
+        { "kind": "Prose", "entityKind": "None", "text": ", ", "start": 16, "length": 2 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "D:\\backup\\b.txt", "start": 18, "length": 15 },
+        { "kind": "Prose", "entityKind": "None", "text": ", and ", "start": 33, "length": 6 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "/tmp/c.txt", "start": 39, "length": 10 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 49, "length": 1 }
+      ]
+    },
+    {
+      "name": "FILE PATHS: End of sentence boundary check",
+      "input": "Please edit /etc/hosts.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Please edit ", "start": 0, "length": 12 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "/etc/hosts", "start": 12, "length": 10 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 22, "length": 1 }
+      ]
+    },
+    {
+      "name": "FILE PATHS: URL overlap prevention",
+      "input": "Go to https://site.com/var/log not /var/log.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Go to ", "start": 0, "length": 6 },
+        { "kind": "ProtectedEntity", "entityKind": "Url", "text": "https://site.com/var/log", "start": 6, "length": 24 },
+        { "kind": "Prose", "entityKind": "None", "text": " not ", "start": 30, "length": 5 },
+        { "kind": "ProtectedEntity", "entityKind": "FilePath", "text": "/var/log", "start": 35, "length": 8 },
+        { "kind": "Prose", "entityKind": "None", "text": ".", "start": 43, "length": 1 }
+      ]
+    },
+    {
+      "name": "EMAIL AND FILENAMES: Priority & Cyrillic Anti-False-Positive",
+      "input": "Напишіть на test@email.com про файл appsettings.json та document.pdf. Кінець.Початок.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Напишіть на ", "start": 0, "length": 12 },
+        { "kind": "ProtectedEntity", "entityKind": "Email", "text": "test@email.com", "start": 12, "length": 14 },
+        { "kind": "Prose", "entityKind": "None", "text": " про файл ", "start": 26, "length": 10 },
+        { "kind": "ProtectedEntity", "entityKind": "FileName", "text": "appsettings.json", "start": 36, "length": 16 },
+        { "kind": "Prose", "entityKind": "None", "text": " та ", "start": 52, "length": 4 },
+        { "kind": "ProtectedEntity", "entityKind": "FileName", "text": "document.pdf", "start": 56, "length": 12 },
+        { "kind": "Prose", "entityKind": "None", "text": ". Кінець.Початок.", "start": 68, "length": 17 }
+      ]
+    }
+  ]
+}

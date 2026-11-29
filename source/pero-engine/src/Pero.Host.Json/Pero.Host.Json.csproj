@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PeroStrictMode>true</PeroStrictMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pero.WasmHost" />
+    <InternalsVisibleTo Include="Pero.Tests.WasmHost" />
+    <InternalsVisibleTo Include="Pero.Tests.Architecture" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pero.Core\Pero.Core.csproj" />
+    <ProjectReference Include="..\Pero.Engine\Pero.Engine.csproj" />
+    <ProjectReference Include="..\languages\Pero.Languages.Uk_UA\Pero.Languages.Uk_UA.csproj" />
+  </ItemGroup>
+
+</Project>

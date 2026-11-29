@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Pero.Testing.Shared.Data;
 
 namespace Pero.Testing.Shared.Loaders;
@@ -9,255 +9,213 @@ namespace Pero.Testing.Shared.Loaders;
 /// </summary>
 public static class PtfLoader
 {
-	private const string HeaderPrefix = "=== TEST:";
-	private const string ModePrefix = "MODE:";
-	private const string InputMarker = "[INPUT]";
-	private const string ExpectedMarker = "[EXPECTED]";
-	private const string EndMarker = "[END]";
-	private const string CommentPrefix = "COMMENT:";
+    private const string HeaderPrefix = "=== TEST:";
+    private const string ModePrefix = "MODE:";
+    private const string InputMarker = "[INPUT]";
+    private const string ExpectedMarker = "[EXPECTED]";
+    private const string EndMarker = "[END]";
+    private const string CommentPrefix = "COMMENT:";
 
-	/// <summary>
-	/// Scans a directory for .ptf files and yields test cases compatible with xUnit [MemberData].
-	/// </summary>
-	/// <param name="relativePath">Path relative to the test assembly output directory.</param>
-	/// <returns>An enumeration of object arrays: [InputText, ExpectedText, TestCaseName]</returns>
-	public static IEnumerable<object[]> Load(string relativePath)
-	{
-		var directory = ResolveDirectory(relativePath);
-		var files = Directory.GetFiles(directory, "*.ptf", SearchOption.AllDirectories);
+    /// <summary>
+    /// Scans a directory for .ptf files and yields test cases compatible with xUnit [MemberData].
+    /// </summary>
+    /// <param name="relativePath">Path relative to the test assembly output directory.</param>
+    /// <returns>An enumeration of object arrays: [InputText, ExpectedText, TestCaseName]</returns>
+    public static IEnumerable<object[]> Load(string relativePath)
+    {
+        string directory = ResolveDirectory(relativePath);
+        string[] files = Directory.GetFiles(directory, "*.ptf", SearchOption.AllDirectories);
 
-		if (files.Length == 0)
-		{
-			throw new FileNotFoundException($"No .ptf files found in directory: {directory}");
-		}
+        if (files.Length == 0)
+            throw new FileNotFoundException($"No .ptf files found in directory: {directory}");
 
-		foreach (var file in files)
-		{
-			foreach (var testCase in ParseFile(file))
-			{
-				// Format matches the parameters of the test method
-				yield return new object[] { testCase.Input, testCase.Expected, testCase.Name };
-			}
-		}
-	}
+        foreach (string file in files)
+        {
+            foreach (TextTransformationTestCase testCase in ParseFile(file))
+                yield return [testCase.Input, testCase.Expected, testCase.Name];
+        }
+    }
 
-	/// <summary>
-	/// Parses a single .ptf file into a sequence of TextTransformationTestCase objects.
-	/// Uses a strict state machine to ensure file format integrity.
-	/// </summary>
-	private static IEnumerable<TextTransformationTestCase> ParseFile(string filePath)
-	{
-		var lines = File.ReadAllLines(filePath);
-		var currentCase = new TextTransformationTestCase();
-		var buffer = new StringBuilder();
+    /// <summary>
+    /// Parses a single .ptf file into a sequence of TextTransformationTestCase objects.
+    /// Uses a strict state machine to ensure file format integrity.
+    /// </summary>
+    private static IEnumerable<TextTransformationTestCase> ParseFile(string filePath)
+    {
+        string[] lines = File.ReadAllLines(filePath);
+        var currentCase = new TextTransformationTestCase();
+        var buffer = new StringBuilder();
 
-		// State Machine
-		string state = "IDLE";     // Valid states: IDLE, INPUT, EXPECTED
-		string mode = "RAW";       // Valid modes: RAW, HEX
-		string fileName = Path.GetFileName(filePath);
+        string state = "IDLE";
+        string mode = "RAW";
+        string fileName = Path.GetFileName(filePath);
 
-		for (int i = 0; i < lines.Length; i++)
-		{
-			var line = lines[i];
-			var trimmed = line.Trim();
-			var lineNumber = i + 1;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            string trimmed = line.Trim();
+            int lineNumber = i + 1;
 
-			// 1. Handle IDLE state (Outside of any test block)
-			if (state == "IDLE")
-			{
-				// Skip empty lines and comments
-				if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith(CommentPrefix))
-				{
-					continue;
-				}
-			}
+            if (state == "IDLE")
+            {
+                if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith(CommentPrefix, StringComparison.Ordinal))
+                    continue;
+            }
 
-			// 2. Detect Test Header
-			if (line.StartsWith(HeaderPrefix))
-			{
-				if (state != "IDLE")
-				{
-					throw new InvalidDataException(
-						$"File '{fileName}', Line {lineNumber}: Unexpected '{HeaderPrefix}'. " +
-						$"Previous test '{currentCase.Name}' was not closed with '{EndMarker}'.");
-				}
+            if (line.StartsWith(HeaderPrefix, StringComparison.Ordinal))
+            {
+                if (state != "IDLE")
+                {
+                    throw new InvalidDataException(
+                        $"File '{fileName}', Line {lineNumber}: Unexpected '{HeaderPrefix}'. " +
+                        $"Previous test '{currentCase.Name}' was not closed with '{EndMarker}'.");
+                }
 
-				currentCase = new TextTransformationTestCase
-				{
-					Name = line.Substring(HeaderPrefix.Length).Trim(),
-					LineNumber = lineNumber
-				};
-				mode = "RAW"; // Reset to default mode for the new test
-				continue;
-			}
+                currentCase = new TextTransformationTestCase
+                {
+                    Name = line[HeaderPrefix.Length..].Trim(),
+                    LineNumber = lineNumber
+                };
+                mode = "RAW";
+                continue;
+            }
 
-			// 3. Detect Mode Override
-			if (line.StartsWith(ModePrefix))
-			{
-				if (string.IsNullOrEmpty(currentCase.Name))
-				{
-					throw new InvalidDataException(
-						$"File '{fileName}', Line {lineNumber}: '{ModePrefix}' found outside of a test block.");
-				}
+            if (line.StartsWith(ModePrefix, StringComparison.Ordinal))
+            {
+                if (string.IsNullOrEmpty(currentCase.Name))
+                {
+                    throw new InvalidDataException(
+                        $"File '{fileName}', Line {lineNumber}: '{ModePrefix}' found outside of a test block.");
+                }
 
-				mode = line.Substring(ModePrefix.Length).Trim().ToUpperInvariant();
+                mode = line[ModePrefix.Length..].Trim().ToUpperInvariant();
 
-				if (mode != "RAW" && mode != "HEX")
-				{
-					throw new InvalidDataException(
-						$"File '{fileName}', Line {lineNumber}: Unknown mode '{mode}'. Supported modes are RAW and HEX.");
-				}
-				continue;
-			}
+                if (mode != "RAW" && mode != "HEX")
+                {
+                    throw new InvalidDataException(
+                        $"File '{fileName}', Line {lineNumber}: Unknown mode '{mode}'. Supported modes are RAW and HEX.");
+                }
+                continue;
+            }
 
-			// 4. Detect Input Section Start
-			if (trimmed == InputMarker)
-			{
-				if (string.IsNullOrEmpty(currentCase.Name))
-				{
-					throw new InvalidDataException($"File '{fileName}', Line {lineNumber}: '{InputMarker}' found before a test header.");
-				}
-				state = "INPUT";
-				buffer.Clear();
-				continue;
-			}
+            if (trimmed == InputMarker)
+            {
+                if (string.IsNullOrEmpty(currentCase.Name))
+                    throw new InvalidDataException($"File '{fileName}', Line {lineNumber}: '{InputMarker}' found before a test header.");
 
-			// 5. Detect Expected Section Start
-			if (trimmed == ExpectedMarker)
-			{
-				if (state != "INPUT")
-				{
-					throw new InvalidDataException(
-						$"File '{fileName}', Line {lineNumber}: Unexpected '{ExpectedMarker}'. Expected state was 'INPUT', but current state is '{state}'.");
-				}
+                state = "INPUT";
+                buffer.Clear();
+                continue;
+            }
 
-				currentCase.Input = ProcessBuffer(buffer, mode, fileName, lineNumber);
-				state = "EXPECTED";
-				buffer.Clear();
-				continue;
-			}
+            if (trimmed == ExpectedMarker)
+            {
+                if (state != "INPUT")
+                {
+                    throw new InvalidDataException(
+                        $"File '{fileName}', Line {lineNumber}: Unexpected '{ExpectedMarker}'. Expected state was 'INPUT', but current state is '{state}'.");
+                }
 
-			// 6. Detect End of Test Block
-			if (trimmed == EndMarker)
-			{
-				if (state != "EXPECTED")
-				{
-					throw new InvalidDataException(
-						$"File '{fileName}', Line {lineNumber}: Unexpected '{EndMarker}'. Expected state was 'EXPECTED', but current state is '{state}'.");
-				}
+                currentCase.Input = ProcessBuffer(buffer, mode, fileName, lineNumber);
+                state = "EXPECTED";
+                buffer.Clear();
+                continue;
+            }
 
-				currentCase.Expected = ProcessBuffer(buffer, mode, fileName, lineNumber);
+            if (trimmed == EndMarker)
+            {
+                if (state != "EXPECTED")
+                {
+                    throw new InvalidDataException(
+                        $"File '{fileName}', Line {lineNumber}: Unexpected '{EndMarker}'. Expected state was 'EXPECTED', but current state is '{state}'.");
+                }
 
-				// Yield the completed test case
-				yield return currentCase;
+                currentCase.Expected = ProcessBuffer(buffer, mode, fileName, lineNumber);
+                yield return currentCase;
 
-				// Reset state machine
-				state = "IDLE";
-				currentCase = new TextTransformationTestCase();
-				continue;
-			}
+                state = "IDLE";
+                currentCase = new TextTransformationTestCase();
+                continue;
+            }
 
-			// 7. Capture Content (if inside a block)
-			if (state == "INPUT" || state == "EXPECTED")
-			{
-				// Ignore in-block comments
-				if (trimmed.StartsWith(CommentPrefix))
-				{
-					continue;
-				}
+            if (state is "INPUT" or "EXPECTED")
+            {
+                if (trimmed.StartsWith(CommentPrefix, StringComparison.Ordinal))
+                    continue;
 
-				if (mode == "RAW")
-				{
-					// Preserve exact line endings for raw text
-					buffer.AppendLine(line);
-				}
-				else // HEX
-				{
-					// In HEX mode, we accumulate everything on one line.
-					// Spaces will be stripped during processing.
-					buffer.Append(line);
-				}
-			}
-		}
+                if (mode == "RAW")
+                    buffer.AppendLine(line);
+                else
+                    buffer.Append(line);
+            }
+        }
 
-		// 8. Final Sanity Check
-		if (state != "IDLE")
-		{
-			throw new InvalidDataException(
-				$"File '{fileName}': Unexpected end of file. Test '{currentCase.Name}' (started at line {currentCase.LineNumber}) was never closed with '{EndMarker}'.");
-		}
-	}
+        if (state != "IDLE")
+        {
+            throw new InvalidDataException(
+                $"File '{fileName}': Unexpected end of file. Test '{currentCase.Name}' (started at line {currentCase.LineNumber}) was never closed with '{EndMarker}'.");
+        }
+    }
 
-	/// <summary>
-	/// Converts the accumulated buffer into the final string based on the active mode.
-	/// </summary>
-	private static string ProcessBuffer(StringBuilder buffer, string mode, string fileName, int currentLine)
-	{
-		if (mode == "RAW")
-		{
-			var rawText = buffer.ToString();
+    /// <summary>
+    /// Converts the accumulated buffer into the final string based on the active mode.
+    /// </summary>
+    private static string ProcessBuffer(StringBuilder buffer, string mode, string fileName, int currentLine)
+    {
+        if (mode == "RAW")
+        {
+            string rawText = buffer.ToString();
 
-			// StringBuilder.AppendLine adds a trailing newline that isn't part of the actual file content block.
-			// We must strip exactly one trailing Environment.NewLine to maintain fidelity.
-			if (rawText.EndsWith(Environment.NewLine))
-			{
-				return rawText.Substring(0, rawText.Length - Environment.NewLine.Length);
-			}
+            if (rawText.EndsWith(Environment.NewLine, StringComparison.Ordinal))
+                return rawText[..^Environment.NewLine.Length];
 
-			// Fallback for mixed line endings (e.g., file uses \n but environment is \r\n)
-			if (rawText.EndsWith("\n"))
-			{
-				return rawText.Substring(0, rawText.Length - 1);
-			}
+            if (rawText.EndsWith('\n'))
+                return rawText[..^1];
 
-			return rawText;
-		}
+            return rawText;
+        }
 
-		if (mode == "HEX")
-		{
-			// Clean the hex string of all formatting
-			var hexString = buffer.ToString()
-				.Replace(" ", "")
-				.Replace("\t", "")
-				.Replace("\r", "")
-				.Replace("\n", "");
+        if (mode == "HEX")
+        {
+            string hexString = buffer.ToString()
+                .Replace(" ", string.Empty, StringComparison.Ordinal)
+                .Replace("\t", string.Empty, StringComparison.Ordinal)
+                .Replace("\r", string.Empty, StringComparison.Ordinal)
+                .Replace("\n", string.Empty, StringComparison.Ordinal);
 
-			if (string.IsNullOrEmpty(hexString))
-			{
-				return string.Empty;
-			}
+            if (string.IsNullOrEmpty(hexString))
+                return string.Empty;
 
-			try
-			{
-				byte[] bytes = Convert.FromHexString(hexString);
-				return Encoding.UTF8.GetString(bytes);
-			}
-			catch (FormatException)
-			{
-				throw new InvalidDataException(
-					$"File '{fileName}', Line {currentLine}: Failed to parse HEX block. Ensure the block contains only valid hexadecimal characters (0-9, A-F) and spaces.");
-			}
-		}
+            try
+            {
+                byte[] bytes = Convert.FromHexString(hexString);
+                return Encoding.UTF8.GetString(bytes);
+            }
+            catch (FormatException)
+            {
+                throw new InvalidDataException(
+                    $"File '{fileName}', Line {currentLine}: Failed to parse HEX block. Ensure the block contains only valid hexadecimal characters (0-9, A-F) and spaces.");
+            }
+        }
 
-		throw new InvalidOperationException($"Unsupported mode: {mode}");
-	}
+        throw new InvalidOperationException($"Unsupported mode: {mode}");
+    }
 
-	/// <summary>
-	/// Resolves the absolute path to the test data directory.
-	/// </summary>
-	private static string ResolveDirectory(string relativePath)
-	{
-		var baseDir = AppContext.BaseDirectory;
-		var fullPath = Path.GetFullPath(Path.Combine(baseDir, relativePath));
+    /// <summary>
+    /// Resolves the absolute path to the test data directory.
+    /// </summary>
+    private static string ResolveDirectory(string relativePath)
+    {
+        string baseDir = AppContext.BaseDirectory;
+        string fullPath = Path.GetFullPath(Path.Combine(baseDir, relativePath));
 
-		if (Directory.Exists(fullPath))
-			return fullPath;
+        if (Directory.Exists(fullPath))
+            return fullPath;
 
-		// Fallback for certain local runner configurations where BaseDirectory is deeply nested
-		var candidate = Path.GetFullPath(Path.Combine(baseDir, "../../../", relativePath));
-		if (Directory.Exists(candidate))
-			return candidate;
+        string candidate = Path.GetFullPath(Path.Combine(baseDir, "../../../", relativePath));
+        if (Directory.Exists(candidate))
+            return candidate;
 
-		throw new DirectoryNotFoundException($"Test data directory not found at '{fullPath}' or '{candidate}'. Check your relative path and 'CopyToOutputDirectory' settings.");
-	}
+        throw new DirectoryNotFoundException($"Test data directory not found at '{fullPath}' or '{candidate}'. Check your relative path and 'CopyToOutputDirectory' settings.");
+    }
 }

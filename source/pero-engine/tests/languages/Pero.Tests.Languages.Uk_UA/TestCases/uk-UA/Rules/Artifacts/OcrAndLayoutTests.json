@@ -1,0 +1,89 @@
+{
+  "description": "Golden suite for all 5 OcrAndLayoutArtifactAnalyzer rules plus Latin short-word anti-false-positive and EC-05 boundary layout cases.",
+  "cases": [
+    {
+      "name": "POS: Wrong QWERTY layout lowercase word",
+      "text": "Скажи ghbdsn світу.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_WRONG_LAYOUT", "category": "Artifact", "severity": "Warning", "original": "ghbdsn", "start": 6, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "привіт" }], "expectedTextAfterTopFix": "Скажи привіт світу." }
+      ]
+    },
+    {
+      "name": "POS: Wrong QWERTY layout with EC-05 punctuation keys (;bnnz -> життя)",
+      "text": "Це ;bnnz прекрасне.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_WRONG_LAYOUT", "category": "Artifact", "severity": "Warning", "original": ";bnnz", "start": 3, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "життя" }], "expectedTextAfterTopFix": "Це життя прекрасне." }
+      ]
+    },
+    {
+      "name": "POS: Wrong QWERTY layout with leading bracket ([fnf -> хата) and comma (,fk -> бал)",
+      "text": "Стара [fnf і високий ,fk тут.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_WRONG_LAYOUT", "category": "Artifact", "severity": "Warning", "original": "[fnf", "start": 6, "length": 4, "fixes": [{ "kind": "Replace", "replacementText": "хата" }] },
+        { "ruleId": "UK_UA_ARTIFACT_WRONG_LAYOUT", "category": "Artifact", "severity": "Warning", "original": ",fk", "start": 21, "length": 3, "fixes": [{ "kind": "Replace", "replacementText": "бал" }] }
+      ]
+    },
+    {
+      "name": "POS: Wrong QWERTY layout with internal punctuation (k.,jd -> любов)",
+      "text": "Перша k.,jd назавжди.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_WRONG_LAYOUT", "category": "Artifact", "severity": "Warning", "original": "k.,jd", "start": 6, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "любов" }], "expectedTextAfterTopFix": "Перша любов назавжди." }
+      ]
+    },
+    {
+      "name": "POS: Wrong QWERTY layout before period keeps period intact",
+      "text": "Привіт, ghbdsn.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_WRONG_LAYOUT", "category": "Artifact", "severity": "Warning", "original": "ghbdsn", "start": 8, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "привіт" }], "expectedTextAfterTopFix": "Привіт, привіт." }
+      ]
+    },
+    {
+      "name": "POS: Mixed script homoglyph lowercase ('a' Latin in право)",
+      "text": "Це прaво людини.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_HOMOGLYPH", "category": "Artifact", "severity": "Warning", "original": "прaво", "start": 3, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "право" }], "expectedTextAfterTopFix": "Це право людини." }
+      ]
+    },
+    {
+      "name": "POS: Mixed script homoglyph uppercase ('B' Latin in ПРАВО)",
+      "text": "Слово ПРАBО великими.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_HOMOGLYPH", "category": "Artifact", "severity": "Warning", "original": "ПРАBО", "start": 6, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "ПРАВО" }], "expectedTextAfterTopFix": "Слово ПРАВО великими." }
+      ]
+    },
+    {
+      "name": "POS: OCR digit substitution (п0года, 1нший, 3амок)",
+      "text": "Гарна п0года та 1нший 3амок.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_OCR_DIGIT", "category": "Artifact", "severity": "Warning", "original": "п0года", "start": 6, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "погода" }] },
+        { "ruleId": "UK_UA_ARTIFACT_OCR_DIGIT", "category": "Artifact", "severity": "Warning", "original": "1нший", "start": 16, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "інший" }] },
+        { "ruleId": "UK_UA_ARTIFACT_OCR_DIGIT", "category": "Artifact", "severity": "Warning", "original": "3амок", "start": 22, "length": 5, "fixes": [{ "kind": "Replace", "replacementText": "замок" }] }
+      ]
+    },
+    {
+      "name": "POS: Stray symbol intrusion inside Ukrainian word",
+      "text": "Цікава кни%га тут.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_STRAY_SYMBOL", "category": "Artifact", "severity": "Warning", "original": "кни%га", "start": 7, "length": 6, "fixes": [{ "kind": "Replace", "replacementText": "книга" }], "expectedTextAfterTopFix": "Цікава книга тут." }
+      ]
+    },
+    {
+      "name": "POS: Spaced-out word artifact",
+      "text": "П р и в і т усім!",
+      "diagnostics": [
+        { "ruleId": "UK_UA_ARTIFACT_SPACED_WORD", "category": "Artifact", "severity": "Warning", "original": "П р и в і т", "start": 0, "length": 11, "fixes": [{ "kind": "Merge", "replacementText": "Привіт" }], "expectedTextAfterTopFix": "Привіт усім!" }
+      ]
+    },
+    {
+      "name": "NEG: English short words (her, key, in, if, as, at, vs, ru) never trigger WrongLayout",
+      "text": "Check her key in if as at vs ru.",
+      "disabledRules": ["UK_UA_SPELLING_ERROR", "UK_UA_SPELLING_UNKNOWN_WORD"],
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Initials and valid hyphenated compounds never trigger SpacedWord or StraySymbol",
+      "text": "Т. Г. Шевченко писав по-українськи про будь-який край.",
+      "diagnostics": []
+    }
+  ]
+}

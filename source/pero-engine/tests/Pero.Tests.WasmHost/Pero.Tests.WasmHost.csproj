@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Pero.Core\Pero.Core.csproj" />
+    <ProjectReference Include="..\..\src\Pero.Engine\Pero.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Pero.Host.Json\Pero.Host.Json.csproj" />
+    <ProjectReference Include="..\..\src\languages\Pero.Languages.Uk_UA\Pero.Languages.Uk_UA.csproj" />
+    <ProjectReference Include="..\Pero.Testing.Shared\Pero.Testing.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

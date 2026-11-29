@@ -1,25 +1,38 @@
-﻿using Pero.Languages.Uk_UA.Tools.Console.Constants;
+using Pero.Core.Common.Guards;
+using Pero.Languages.Uk_UA.Tools.Console.Constants;
 
 namespace Pero.Languages.Uk_UA.Tools.Console.Services;
 
-public class FrequencyQuantizer
+public sealed class FrequencyQuantizer
 {
-	public IReadOnlyDictionary<string, byte> Quantize(IReadOnlyDictionary<string, long> rawFrequencies)
-	{
-		var result = new Dictionary<string, byte>(rawFrequencies.Count, StringComparer.OrdinalIgnoreCase);
-		if (rawFrequencies.Count == 0) return result;
+    public Dictionary<string, byte> Quantize(IReadOnlyDictionary<string, long> rawFrequencies)
+    {
+        Guard.NotNull(rawFrequencies);
 
-		long maxFrequency = rawFrequencies.Values.Max();
-		double logMax = Math.Log(maxFrequency + 1);
+        var result = new Dictionary<string, byte>(rawFrequencies.Count, StringComparer.OrdinalIgnoreCase);
+        if (rawFrequencies.Count == 0)
+            return result;
 
-		foreach (var kvp in rawFrequencies)
-		{
-			double logCurrent = Math.Log(kvp.Value + 1);
-			byte bucket = (byte)Math.Round((logCurrent / logMax) * AppConstants.MaxFrequencyBucket);
+        long maxFrequency = 0;
+        foreach (long freq in rawFrequencies.Values)
+        {
+            if (freq > maxFrequency)
+                maxFrequency = freq;
+        }
 
-			result[kvp.Key] = Math.Max((byte)1, bucket);
-		}
+        if (maxFrequency <= 0)
+            return result;
 
-		return result;
-	}
+        double logMax = Math.Log(maxFrequency + 1d);
+
+        foreach ((string word, long count) in rawFrequencies)
+        {
+            double logCurrent = Math.Log(Math.Max(0L, count) + 1d);
+            double scaled = Math.Round((logCurrent / logMax) * AppConstants.MaxFrequencyBucket);
+            byte bucket = (byte)Math.Clamp(scaled, 1d, AppConstants.MaxFrequencyBucket);
+            result[word] = bucket;
+        }
+
+        return result;
+    }
 }

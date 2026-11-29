@@ -20,7 +20,7 @@ class SessionManager {
 
     if (this.isSupportedInput(target)) {
       if (target.readOnly || target.disabled) return;
-      
+
       this.activeElement = target;
       this.activeSession = new InputSession(target);
     }
@@ -36,12 +36,12 @@ class SessionManager {
 
   private isSupportedInput(element: HTMLElement): element is HTMLInputElement | HTMLTextAreaElement {
     if (element.tagName === 'TEXTAREA') return true;
-    
+
     if (element.tagName === 'INPUT') {
       const input = element as HTMLInputElement;
-      return input.type === 'text' || input.type === 'search' || input.type === 'email';
+      return input.type === 'text' || input.type === 'search';
     }
-    
+
     return false;
   }
 }

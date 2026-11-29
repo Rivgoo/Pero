@@ -1,34 +1,32 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
-	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
-		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-		<PublishTrimmed>true</PublishTrimmed>
-		<ImplicitUsings>enable</ImplicitUsings>
-		<Nullable>enable</Nullable>
-		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-		<WasmEmitSymbolMap>false</WasmEmitSymbolMap>
-		<CompressionEnabled>false</CompressionEnabled>
-	</PropertyGroup>
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
 
-	<ItemGroup>
-		<ProjectReference Include="..\languages\Pero.Languages.Uk_UA\Pero.Languages.Uk_UA.csproj" />
-		<ProjectReference Include="..\Pero.Abstractions\Pero.Abstractions.csproj" />
-		<ProjectReference Include="..\Pero.Kernel\Pero.Kernel.csproj" />
-	</ItemGroup>
+  <PropertyGroup>
+    <PeroStrictMode>true</PeroStrictMode>
+    <PublishTrimmed>true</PublishTrimmed>
+    <WasmEmitSymbolMap>false</WasmEmitSymbolMap>
+    <CompressionEnabled>false</CompressionEnabled>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
 
-	<Target Name="CleanPublishFolder" BeforeTargets="BeforePublish">
-		<RemoveDir Directories="$(PublishDir)" />
-	</Target>
+  <ItemGroup>
+    <ProjectReference Include="..\Pero.Core\Pero.Core.csproj" />
+    <ProjectReference Include="..\Pero.Engine\Pero.Engine.csproj" />
+    <ProjectReference Include="..\Pero.Host.Json\Pero.Host.Json.csproj" />
+    <ProjectReference Include="..\languages\Pero.Languages.Uk_UA\Pero.Languages.Uk_UA.csproj" />
+  </ItemGroup>
 
-	<Target Name="FilterOutputFiles" AfterTargets="Publish">
-		<ItemGroup>
-			<DeleteFiles Include="$(PublishDir)wwwroot\_framework\**\*.br" />
-			<DeleteFiles Include="$(PublishDir)wwwroot\_framework\**\*.gz" />
-			<DeleteFiles Include="$(PublishDir)wwwroot\_framework\**\*.pbr" />
+  <Target Name="CleanPublishFolder" BeforeTargets="BeforePublish">
+    <RemoveDir Directories="$(PublishDir)" />
+  </Target>
 
-			<FilesToDelete Include="@DeleteFiles)" />
-		</ItemGroup>
+  <Target Name="FilterOutputFiles" AfterTargets="Publish">
+    <ItemGroup>
+      <DeleteFiles Include="$(PublishDir)wwwroot\_framework\**\*.br" />
+      <DeleteFiles Include="$(PublishDir)wwwroot\_framework\**\*.gz" />
+      <DeleteFiles Include="$(PublishDir)wwwroot\_framework\**\*.pbr" />
+    </ItemGroup>
 
-		<Delete Files="@(FilesToDelete)" />
-	</Target>
+    <Delete Files="@(DeleteFiles)" />
+  </Target>
+
 </Project>

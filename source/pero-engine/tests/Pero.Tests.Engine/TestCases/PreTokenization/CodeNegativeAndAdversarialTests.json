@@ -1,0 +1,33 @@
+{
+  "description": "Negative prose immunity cases ensuring Defect 11 (SQL prose swallowing) and natural comparison symbols never become CodeSnippet.",
+  "cases": [
+    {
+      "name": "Natural English SQL verbs in prose",
+      "input": "Please select an option; update the settings; delete unused rows; drop the old draft; create a summary.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Please select an option; update the settings; delete unused rows; drop the old draft; create a summary.", "start": 0, "length": 103 }
+      ]
+    },
+    {
+      "name": "Uppercase SQL verb without SQL structure",
+      "input": "SELECT a proper item from the menu; UPDATE the title cleanly.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "SELECT a proper item from the menu; UPDATE the title cleanly.", "start": 0, "length": 61 }
+      ]
+    },
+    {
+      "name": "Math comparison operators in prose",
+      "input": "Якщо x < y, а потім z > w, то беремо інше рішення.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Якщо x < y, а потім z > w, то беремо інше рішення.", "start": 0, "length": 50 }
+      ]
+    },
+    {
+      "name": "Unclosed curly brace or angle bracket in prose",
+      "input": "Коментар { незакрита дужка або < незакритий тег у тексті.",
+      "expected": [
+        { "kind": "Prose", "entityKind": "None", "text": "Коментар { незакрита дужка або < незакритий тег у тексті.", "start": 0, "length": 57 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "description": "Golden suite for all 6 WordBoundaryAndSpacingAnalyzer rules including Defect 06 PDF hyphenation across newlines.",
+  "cases": [
+    {
+      "name": "POS: CamelCase split inside Ukrainian word",
+      "text": "Тут маленькаЛітера стоїть.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_SPACING_CAMEL_CASE", "category": "Spacing", "severity": "Warning", "original": "маленькаЛітера", "start": 4, "length": 14, "fixes": [{ "kind": "Split", "replacementText": "маленька літера" }], "expectedTextAfterTopFix": "Тут маленька літера стоїть." }
+      ]
+    },
+    {
+      "name": "POS: Glued Ukrainian words split",
+      "text": "Це привітсвіт.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_SPACING_GLUED_WORDS", "category": "Spacing", "severity": "Warning", "original": "привітсвіт", "start": 3, "length": 10, "fixes": [{ "kind": "Split", "replacementText": "привіт світ" }], "expectedTextAfterTopFix": "Це привіт світ." }
+      ]
+    },
+    {
+      "name": "POS: Split word merged cleanly",
+      "text": "Сучасне програм ування цікаве.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_SPACING_SPLIT_WORD", "category": "Spacing", "severity": "Warning", "original": "програм ування", "start": 8, "length": 14, "fixes": [{ "kind": "Merge", "replacementText": "програмування" }], "expectedTextAfterTopFix": "Сучасне програмування цікаве." }
+      ]
+    },
+    {
+      "name": "POS: Defect 06 PDF hyphenation across LF newline",
+      "text": "Це про-\nграма тесту.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_SPACING_PDF_HYPHENATION", "category": "Spacing", "severity": "Warning", "original": "про-\nграма", "start": 3, "length": 10, "fixes": [{ "kind": "Merge", "replacementText": "програма" }], "expectedTextAfterTopFix": "Це програма тесту." }
+      ]
+    },
+    {
+      "name": "POS: Defect 06 PDF hyphenation across CRLF newline with indentation",
+      "text": "Це про-\r\n грама тесту.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_SPACING_PDF_HYPHENATION", "category": "Spacing", "severity": "Warning", "original": "про-\r\n грама", "start": 3, "length": 12, "fixes": [{ "kind": "Merge", "replacementText": "програма" }], "expectedTextAfterTopFix": "Це програма тесту." }
+      ]
+    },
+    {
+      "name": "POS: Multiple horizontal spaces collapsed",
+      "text": "Слово   інше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_SPACING_MULTIPLE_SPACES", "category": "Spacing", "severity": "Warning", "original": "   ", "start": 5, "length": 3, "fixes": [{ "kind": "Replace", "replacementText": " " }], "expectedTextAfterTopFix": "Слово інше." }
+      ]
+    },
+    {
+      "name": "POS: Trailing horizontal space before newline deleted",
+      "text": "Слово \nінше.",
+      "diagnostics": [
+        { "ruleId": "UK_UA_SPACING_TRAILING_WHITESPACE", "category": "Spacing", "severity": "Warning", "original": " ", "start": 5, "length": 1, "fixes": [{ "kind": "Delete", "replacementText": "", "displayLabelKey": "fix.delete_whitespace" }], "expectedTextAfterTopFix": "Слово\nінше." }
+      ]
+    },
+    {
+      "name": "NEG: Brand CamelCase exceptions never trigger SpacingCamelCase",
+      "text": "ПриватБанк і УкрЗалізниця працюють.",
+      "ignoredWords": ["ПриватБанк", "УкрЗалізниця"],
+      "diagnostics": []
+    },
+    {
+      "name": "NEG: Valid short adjacent words never trigger GluedWords",
+      "text": "У лісі росте високе дерево.",
+      "diagnostics": []
+    }
+  ]
+}

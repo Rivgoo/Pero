@@ -1,13 +1,20 @@
-﻿namespace Pero.Tests.Languages.Uk_UA.Components.Spelling;
+namespace Pero.Tests.Languages.Uk_UA.Components.Spelling;
 
-public partial class UkrainianSpellCheckerTests
+public sealed class SpellingTestCase
 {
-	public class SpellingTestCase
-	{
-		public string Name { get; set; } = string.Empty;
-		public string Input { get; set; } = string.Empty;
-		public string Expected { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Input { get; set; } = string.Empty;
+    public string Expected { get; set; } = string.Empty;
+    public string? Category { get; set; }
 
-		public override string ToString() => $"{Name}: {Input} -> {Expected}";
-	}
+    public string ResolveCategory()
+    {
+        if (!string.IsNullOrWhiteSpace(Category))
+            return Category!;
+
+        int pipeIndex = Name.IndexOf('|');
+        return pipeIndex > 0 ? Name[..pipeIndex].Trim() : "General";
+    }
+
+    public override string ToString() => $"{Name}: {Input} -> {Expected}";
 }

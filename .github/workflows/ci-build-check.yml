@@ -1,4 +1,4 @@
-name: CI Build Check
+name: CI Build & Test Check
 on:
   pull_request:
     branches:
@@ -7,10 +7,6 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    
-    defaults:
-      run:
-        working-directory: ./source/pero-browser
 
     steps:
       - name: Checkout
@@ -21,18 +17,24 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x 
+          dotnet-version: 11.0.x
 
       - name: Install WASM Workload
         run: dotnet workload install wasm-tools
+
+      - name: Run .NET Test Suite & Architecture Fitness Gates
+        run: dotnet test ./source/pero-engine/PeroEngine.slnx -c Release --collect:"XPlat Code Coverage"
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install Dependencies
+      - name: Install NPM Dependencies
         run: npm install
 
-      - name: Build Project
+      - name: Run Browser Vitest Unit Tests
+        run: npm run test -w pero-browser
+
+      - name: Build Full WASM Engine & Browser Extension Bundle
         run: npm run build

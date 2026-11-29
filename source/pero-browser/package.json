@@ -5,7 +5,8 @@
   "scripts": {
     "version": "node scripts/version.js",
     "dev": "npm run version && vite build --watch",
-    "build": "npm run version && vite build"
+    "build": "npm run version && vite build",
+    "test": "vitest run"
   },
   "dependencies": {
     "@floating-ui/dom": "^1.7.4"

@@ -16,19 +16,23 @@ export class DebugLogger {
     return DebugLogger.instance;
   }
 
-  logRequest(json: string): void {
-    if (!this.isEnabled) return;
-    this.printGroup('⬆️ Pero: To .NET', json);
+  getIsEnabled(): boolean {
+    return this.isEnabled;
   }
 
-  logResponse(json: string, durationMs: number): void {
+  logRequest(operation: string, json: string): void {
     if (!this.isEnabled) return;
-    this.printGroup(`⬇️ Pero: From .NET (${durationMs.toFixed(2)}ms)`, json);
+    this.printGroup(`⬆️ Pero [${operation}]: To .NET`, json);
+  }
+
+  logResponse(operation: string, json: string, durationMs: number): void {
+    if (!this.isEnabled) return;
+    this.printGroup(`⬇️ Pero [${operation}]: From .NET (${durationMs.toFixed(2)}ms)`, json);
   }
 
   private initializeState(): void {
     if (!this.hasStorageApi()) return;
-    
+
     chrome.storage.local.get(StorageKeys.DebugMode, (result) => {
       this.isEnabled = Boolean(result[StorageKeys.DebugMode]);
     });
@@ -50,7 +54,7 @@ export class DebugLogger {
 
   private printGroup(title: string, json: string): void {
     try {
-      const parsed = JSON.parse(json);
+      const parsed = JSON.parse(json) as unknown;
       console.groupCollapsed(title);
       console.log(parsed);
       console.log('Raw:', json);

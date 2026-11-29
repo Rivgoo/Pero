@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Pero.Abstractions/Pero.Abstractions.csproj" />
-    <Project Path="src/Pero.Kernel/Pero.Kernel.csproj" />
+    <Project Path="src/Pero.Core/Pero.Core.csproj" />
+    <Project Path="src/Pero.Engine/Pero.Engine.csproj" />
+    <Project Path="src/Pero.Formats/Pero.Formats.csproj" />
+    <Project Path="src/Pero.Host.Json/Pero.Host.Json.csproj" />
     <Project Path="src/Pero.Tools.Compiler/Pero.Tools.Compiler.csproj" Id="819574e2-950b-4529-b86e-bf03ec8a5e2c" />
     <Project Path="src/Pero.WasmHost/Pero.WasmHost.csproj" />
   </Folder>
@@ -11,9 +13,15 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Pero.Testing.Shared/Pero.Testing.Shared.csproj" Id="78b4166c-1350-4183-9567-6b03002fa33f" />
-    <Project Path="tests/Pero.Tests.Kernel/Pero.Tests.Kernel.csproj" Id="bc1abaf9-2927-4a50-862b-eeaaf3c0a974" />
+    <Project Path="tests/Pero.Tests.Core/Pero.Tests.Core.csproj" />
+    <Project Path="tests/Pero.Tests.Formats/Pero.Tests.Formats.csproj" />
+    <Project Path="tests/Pero.Tests.Engine/Pero.Tests.Engine.csproj" />
+    <Project Path="tests/Pero.Tests.Compiler/Pero.Tests.Compiler.csproj" />
+    <Project Path="tests/Pero.Tests.WasmHost/Pero.Tests.WasmHost.csproj" />
+    <Project Path="tests/Pero.Tests.Architecture/Pero.Tests.Architecture.csproj" />
   </Folder>
   <Folder Name="/tests/languages/">
+    <Project Path="tests/languages/Pero.Tests.Languages.Uk_UA.Tools.Console/Pero.Tests.Languages.Uk_UA.Tools.Console.csproj" />
     <Project Path="tests/languages/Pero.Tests.Languages.Uk_UA/Pero.Tests.Languages.Uk_UA.csproj" Id="97fca7da-b5b0-4c59-b547-edf561a88109" />
   </Folder>
 </Solution>

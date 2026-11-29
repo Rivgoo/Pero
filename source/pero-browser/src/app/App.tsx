@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AppLayout } from './components/layout/AppLayout';
 import { Dashboard } from './views/Dashboard/Dashboard';
 import { DebugView } from './views/Debug/DebugView';
+import { MorphologyView } from './views/Morphology/MorphologyView';
 import { Settings } from './views/Settings/Settings';
 import './styles/theme.css';
 import './styles/tooltip.css';
@@ -16,7 +17,7 @@ export function App() {
       case 'debug':
         return <DebugView />;
       case 'morphology':
-        return <div>Морфологічний аналізатор (у розробці).</div>;
+        return <MorphologyView />;
       case 'settings':
         return <Settings />;
       default:
@@ -26,17 +27,22 @@ export function App() {
 
   const getTitle = () => {
     switch (currentView) {
-      case 'dashboard': return 'Головна Панель 📊';
-      case 'debug': return 'Debug Engine 🛠️';
-      case 'morphology': return 'Синтаксис та Морфологія 📚';
-      case 'settings': return 'Налаштування ⚙️';
-      default: return 'Pero';
+      case 'dashboard':
+        return 'Головна Панель 📊';
+      case 'debug':
+        return 'Debug Engine 🛠️';
+      case 'morphology':
+        return 'Синтаксис та Морфологія 📚';
+      case 'settings':
+        return 'Налаштування ⚙️';
+      default:
+        return 'Pero';
     }
   };
 
   return (
-    <AppLayout 
-      currentView={currentView} 
+    <AppLayout
+      currentView={currentView}
       onViewChange={setCurrentView}
       title={getTitle()}
     >
