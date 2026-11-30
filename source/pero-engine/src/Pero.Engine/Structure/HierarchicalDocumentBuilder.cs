@@ -6,8 +6,7 @@ namespace Pero.Engine.Structure;
 
 /// <summary>
 /// Groups a flat token stream into a two-level hierarchy (<see cref="Paragraph"/> -> <see cref="Sentence"/>)
-/// distinguishing hard paragraph breaks (blank lines, list items, terminal line ends) from soft line wraps
-/// (such as PDF mid-word hyphenation across newlines).
+/// distinguishing hard paragraph breaks (blank lines, list items, terminal line ends) from soft line wraps.
 /// </summary>
 public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
 {
@@ -24,6 +23,8 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
         _options = options;
         _rules = boundaryRules.ToArray();
     }
+
+    internal StructuralBreakOptions Options => _options;
 
     public AnalyzedDocument Build(
         SourceText sourceText,
@@ -54,7 +55,7 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
             int currentSentenceIdx = sentences.Count;
             indexedTokens[i] = tokens[i].WithIndices(i, currentSentenceIdx);
 
-            var token = tokens[i];
+            Token token = tokens[i];
 
             if (token.Kind == TokenKind.NewLine)
             {
@@ -162,9 +163,9 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
 
     private bool ShouldBreakSentence(IReadOnlyList<Token> tokens, int currentIndex)
     {
-        foreach (var rule in _rules)
+        foreach (ISentenceBoundaryRule rule in _rules)
         {
-            var decision = rule.Check(tokens, currentIndex);
+            SentenceBoundaryDecision decision = rule.Check(tokens, currentIndex);
             if (decision == SentenceBoundaryDecision.Break)
                 return true;
             if (decision == SentenceBoundaryDecision.DoNotBreak)
@@ -190,7 +191,7 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
             }
         }
 
-        var (prevSig, _) = tokens.GetPreviousSignificantWithIndex(newLineIndex);
+        (Token? prevSig, _) = tokens.GetPreviousSignificantWithIndex(newLineIndex);
         if (_options.BreakParagraphAfterColonOrTerminatorNewLine && prevSig is not null)
         {
             if (prevSig.Kind == TokenKind.Punctuation &&
@@ -234,20 +235,20 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
         if (i >= tokens.Count)
             return false;
 
-        var first = tokens[i];
+        Token first = tokens[i];
         if (first.Text is "-" or "•" or "*" or "—")
             return i + 1 < tokens.Count && tokens[i + 1].Kind == TokenKind.Whitespace;
 
         if (first.Kind == TokenKind.Number && i + 1 < tokens.Count)
         {
-            var next = tokens[i + 1];
+            Token next = tokens[i + 1];
             if (next.Kind == TokenKind.Punctuation && next.Text is "." or ")")
                 return true;
         }
 
         if (first.Kind == TokenKind.Word && first.Text.Length == 1 && i + 1 < tokens.Count)
         {
-            var next = tokens[i + 1];
+            Token next = tokens[i + 1];
             if (next.Kind == TokenKind.Punctuation && next.Text == ")")
                 return true;
         }
@@ -260,7 +261,7 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
         int lookahead = currentIndex + 1;
         while (lookahead < tokens.Count)
         {
-            var next = tokens[lookahead];
+            Token next = tokens[lookahead];
             if (next.IsWhitespaceOrNewLine)
                 break;
 
@@ -276,8 +277,10 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
     private static bool HasSignificantTokens(IReadOnlyList<Token> tokens, int startInclusive, int endExclusive)
     {
         for (int i = startInclusive; i < endExclusive; i++)
+        {
             if (tokens[i].Kind is TokenKind.Word or TokenKind.Number or TokenKind.ProtectedEntity)
                 return true;
+        }
 
         return false;
     }
@@ -329,9 +332,11 @@ public sealed class HierarchicalDocumentBuilder : IDocumentStructureBuilder
         public ProtectedSpanLayer(IReadOnlyList<TextFragment> fragments)
         {
             var protectedOnly = new List<TextFragment>();
-            foreach (var fragment in fragments)
+            foreach (TextFragment fragment in fragments)
+            {
                 if (fragment.Kind == FragmentKind.ProtectedEntity)
                     protectedOnly.Add(fragment);
+            }
 
             ProtectedFragments = protectedOnly;
         }

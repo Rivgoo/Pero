@@ -11,6 +11,7 @@ namespace Pero.Languages.Uk_UA.Components;
 /// <summary>
 /// Enriches documents with morphological candidates, runs disambiguation rules per sentence,
 /// and publishes immutable <see cref="IMorphologyLayer"/> and <see cref="ISessionVocabularyLayer"/> annotations.
+/// Honors <see cref="ISentenceScopeMaskLayer"/> when incremental execution restricts active sentences.
 /// </summary>
 public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
 {
@@ -37,6 +38,8 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
     {
         ArgumentNullException.ThrowIfNull(document);
 
+        document.Annotations.TryGetLayer<ISentenceScopeMaskLayer>(out ISentenceScopeMaskLayer? scopeMask);
+
         int tokenCount = document.Tokens.Count;
         var candidatesByToken = new IReadOnlyList<MorphologicalEntry>[tokenCount];
         var resolvedByToken = new MorphologicalEntry?[tokenCount];
@@ -46,6 +49,9 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
         foreach (Sentence sentence in document.Sentences)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (scopeMask is not null && !scopeMask.ShouldAnalyzeSentence(sentence.SentenceIndex))
+                continue;
 
             var sentenceCandidates = new Dictionary<int, IReadOnlyList<MorphologicalEntry>>(sentence.Tokens.Count);
 
@@ -137,12 +143,7 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
         public string LayerId => "uk-UA.session-vocabulary";
         public int ValidWordCount => validWords.Count;
 
-        public bool ContainsValidWord(string normalizedWord)
-        {
-            if (string.IsNullOrEmpty(normalizedWord))
-                return false;
-
-            return validWords.Contains(normalizedWord);
-        }
+        public bool ContainsValidWord(string normalizedWord) =>
+            !string.IsNullOrEmpty(normalizedWord) && validWords.Contains(normalizedWord);
     }
 }

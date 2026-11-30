@@ -4,12 +4,22 @@ namespace Pero.Engine.Data.Lexicon;
 
 /// <summary>
 /// Thread-safe personal exception dictionary using case-insensitive alternate span lookups
-/// to verify user-accepted vocabulary with zero heap allocations on hot paths.
+/// and a monotonic revision counter for $O(1)$ incremental cache validation.
 /// </summary>
 public sealed class InMemoryUserLexicon : IUserLexicon
 {
     private readonly Lock _syncRoot = new();
     private readonly HashSet<string> _words = new(StringComparer.OrdinalIgnoreCase);
+    private long _revision;
+
+    public long Revision
+    {
+        get
+        {
+            lock (_syncRoot)
+                return _revision;
+        }
+    }
 
     public IReadOnlyCollection<string> Words
     {
@@ -41,7 +51,10 @@ public sealed class InMemoryUserLexicon : IUserLexicon
         string normalized = word.Trim();
 
         lock (_syncRoot)
-            _words.Add(normalized);
+        {
+            if (_words.Add(normalized))
+                _revision++;
+        }
     }
 
     public bool Remove(string word)
@@ -52,13 +65,27 @@ public sealed class InMemoryUserLexicon : IUserLexicon
         string normalized = word.Trim();
 
         lock (_syncRoot)
-            return _words.Remove(normalized);
+        {
+            if (_words.Remove(normalized))
+            {
+                _revision++;
+                return true;
+            }
+
+            return false;
+        }
     }
 
     public void Clear()
     {
         lock (_syncRoot)
-            _words.Clear();
+        {
+            if (_words.Count > 0)
+            {
+                _words.Clear();
+                _revision++;
+            }
+        }
     }
 
     public void ReplaceAll(IEnumerable<string> words)
@@ -77,6 +104,8 @@ public sealed class InMemoryUserLexicon : IUserLexicon
             _words.Clear();
             foreach (string item in cleaned)
                 _words.Add(item);
+
+            _revision++;
         }
     }
 }

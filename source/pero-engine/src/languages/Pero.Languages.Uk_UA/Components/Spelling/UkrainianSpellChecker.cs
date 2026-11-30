@@ -4,6 +4,7 @@ using Pero.Core.Document;
 using Pero.Core.Engine;
 using Pero.Core.Pipeline;
 using Pero.Engine.Analysis;
+using Pero.Engine.Data.Caching;
 using Pero.Engine.Data.Lexicon;
 using Pero.Engine.Spelling.Candidates;
 using Pero.Engine.Spelling.Fuzzy;
@@ -23,11 +24,12 @@ public sealed class UkrainianSpellCheckerOptions
     public bool EnableDeepFuzzyByDefault { get; init; } = true;
     public float HomoglyphDirectEditCost { get; init; } = 0.05f;
     public float HomoglyphDirectConfidence { get; init; } = 0.95f;
+    public int CandidateCacheCapacityPerGeneration { get; init; } = 2_048;
 }
 
 /// <summary>
-/// Context-aware Ukrainian spell-checker respecting disabled rules, pre-spelling artifact claims,
-/// layered user exceptions, registered abbreviations, morphological context scoring, and bounded fuzzy matching.
+/// Context-aware Ukrainian spell-checker featuring a thread-safe context-free candidate generation cache,
+/// pre-spelling claim checks, layered user exceptions, abbreviation detection, and log-linear context ranking.
 /// </summary>
 public sealed class UkrainianSpellChecker : ISpellChecker
 {
@@ -41,6 +43,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
     private readonly ArtifactsProfile _artifactsProfile;
     private readonly UkrainianSpellCheckerOptions _options;
     private readonly IUkrainianSegmentationProfile? _segmentationProfile;
+    private readonly BoundedLookupCache<SpellCandidateCacheKey, CorrectionCandidate<UkMorphologyTag>[]> _candidateCache;
 
     public UkrainianSpellChecker(
         CompositeLexicon<UkMorphologyTag> lexicon,
@@ -67,6 +70,8 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         _artifactsProfile = artifactsProfile;
         _options = options ?? new UkrainianSpellCheckerOptions();
         _segmentationProfile = segmentationProfile;
+        _candidateCache = new BoundedLookupCache<SpellCandidateCacheKey, CorrectionCandidate<UkMorphologyTag>[]>(
+            Math.Max(128, _options.CandidateCacheCapacityPerGeneration));
     }
 
     public IReadOnlyCollection<RuleDescriptor> SupportedRules { get; } =
@@ -74,6 +79,8 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingErrorId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingUnknownWordId)
     ];
+
+    public void ClearCache() => _candidateCache.Clear();
 
     public void Check(AnalyzedDocument document, IAnalysisContext context, IDiagnosticCollector collector)
     {
@@ -89,6 +96,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
 
         document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? morphLayer);
         document.Annotations.TryGetLayer<IArtifactClaimLayer>(out IArtifactClaimLayer? claimLayer);
+        document.Annotations.TryGetLayer<ISentenceScopeMaskLayer>(out ISentenceScopeMaskLayer? scopeMask);
 
         bool deepFuzzyEnabled = ResolveDeepFuzzyEnabled(context.Profile);
         var heuristicBuffer = new List<HeuristicCandidate>(8);
@@ -99,6 +107,9 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             context.CancellationToken.ThrowIfCancellationRequested();
 
             if (token.Kind != TokenKind.Word)
+                continue;
+
+            if (scopeMask is not null && token.SentenceIndex >= 0 && !scopeMask.ShouldAnalyzeSentence(token.SentenceIndex))
                 continue;
 
             if (morphLayer is not null && morphLayer.IsKnownWord(token.DocumentIndex))
@@ -132,9 +143,8 @@ public sealed class UkrainianSpellChecker : ISpellChecker
                 ? NormalizeApostrophes(CleanHomoglyphs(token.Text).ToLower(UkrainianLexer.UkCulture))
                 : normalizedApostrophes;
             char userApostropheStyle = DetectUserApostrophe(token.Text);
-            candidateMap.Clear();
 
-            CollectCandidates(
+            CorrectionCandidate<UkMorphologyTag>[] candidates = CollectOrGetCachedCandidates(
                 searchTarget,
                 hasHomoglyphs,
                 deepFuzzyEnabled,
@@ -144,7 +154,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
 
             IReadOnlyList<ScoredCandidate<UkMorphologyTag>> rankedCandidates;
             using (context.Telemetry.Measure("SpellCheck.ContextRanking"))
-                rankedCandidates = _ranker.Rank(document, token, [.. candidateMap.Values], context.CancellationToken);
+                rankedCandidates = _ranker.Rank(document, token, candidates, context.CancellationToken);
 
             if (context.IsInspectionMode)
             {
@@ -169,6 +179,35 @@ public sealed class UkrainianSpellChecker : ISpellChecker
                 context.Profile.MaxSuggestionsPerDiagnostic,
                 collector);
         }
+    }
+
+    private CorrectionCandidate<UkMorphologyTag>[] CollectOrGetCachedCandidates(
+        string searchTarget,
+        bool hasHomoglyphs,
+        bool deepFuzzyEnabled,
+        Dictionary<string, CorrectionCandidate<UkMorphologyTag>> candidateMap,
+        List<HeuristicCandidate> heuristicBuffer,
+        IAnalysisContext context)
+    {
+        var cacheKey = new SpellCandidateCacheKey(searchTarget, hasHomoglyphs, deepFuzzyEnabled);
+        if (_candidateCache.TryGetValue(cacheKey, out CorrectionCandidate<UkMorphologyTag>[]? cached))
+            return cached;
+
+        candidateMap.Clear();
+        CollectCandidates(
+            searchTarget,
+            hasHomoglyphs,
+            deepFuzzyEnabled,
+            candidateMap,
+            heuristicBuffer,
+            context);
+
+        CorrectionCandidate<UkMorphologyTag>[] materialized = candidateMap.Count == 0
+            ? []
+            : [.. candidateMap.Values];
+
+        _candidateCache.Set(cacheKey, materialized);
+        return materialized;
     }
 
     private bool IsKnownDotAbbreviation(AnalyzedDocument document, Token token)
@@ -301,7 +340,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         }
     }
 
-    private void EmitDiagnostic(
+    private static void EmitDiagnostic(
         Token token,
         IReadOnlyList<ScoredCandidate<UkMorphologyTag>> rankedCandidates,
         char userApostropheStyle,
@@ -467,4 +506,9 @@ public sealed class UkrainianSpellChecker : ISpellChecker
 
         return suggestion;
     }
+
+    private readonly record struct SpellCandidateCacheKey(
+        string SearchTarget,
+        bool HasHomoglyphs,
+        bool DeepFuzzyEnabled);
 }

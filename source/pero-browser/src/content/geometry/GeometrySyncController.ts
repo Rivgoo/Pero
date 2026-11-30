@@ -1,12 +1,13 @@
 /**
- * Event-driven geometry synchronizer replacing legacy 60fps requestAnimationFrame polling (Fixes P-01).
- * Coalesces ResizeObserver, IntersectionObserver, MutationObserver, passive scroll, and visualViewport
- * events into at most one paint-aligned callback while consuming 0% CPU when idle.
+ * Event-driven geometry synchronizer coalescing ResizeObserver, IntersectionObserver,
+ * MutationObserver, passive scroll, and visualViewport events into paint-aligned callbacks.
+ * Distinguishes scroll-only movements from style/size changes to avoid forced style recalculation on scroll.
  */
 export class GeometrySyncController {
   private readonly target: HTMLElement;
   private readonly onSync: () => void;
   private readonly onThemeHintChange?: () => void;
+  private readonly onLayoutMetricsChanged?: () => void;
 
   private resizeObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
@@ -19,11 +20,13 @@ export class GeometrySyncController {
   constructor(
     target: HTMLElement,
     onSync: () => void,
-    onThemeHintChange?: () => void
+    onThemeHintChange?: () => void,
+    onLayoutMetricsChanged?: () => void
   ) {
     this.target = target;
     this.onSync = onSync;
     this.onThemeHintChange = onThemeHintChange;
+    this.onLayoutMetricsChanged = onLayoutMetricsChanged;
     this.bind();
   }
 
@@ -35,6 +38,11 @@ export class GeometrySyncController {
         this.onSync();
       }
     });
+  };
+
+  private handleMetricsMutation = (): void => {
+    this.onLayoutMetricsChanged?.();
+    this.scheduleSync();
   };
 
   destroy(): void {
@@ -50,15 +58,15 @@ export class GeometrySyncController {
     this.docThemeObserver?.disconnect();
 
     window.removeEventListener('scroll', this.scheduleSync, true);
-    window.removeEventListener('resize', this.scheduleSync, { capture: false });
+    window.removeEventListener('resize', this.handleMetricsMutation, { capture: false });
     this.target.removeEventListener('scroll', this.scheduleSync);
-    window.visualViewport?.removeEventListener('resize', this.scheduleSync);
+    window.visualViewport?.removeEventListener('resize', this.handleMetricsMutation);
     window.visualViewport?.removeEventListener('scroll', this.scheduleSync);
   }
 
   private bind(): void {
     if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(this.scheduleSync);
+      this.resizeObserver = new ResizeObserver(this.handleMetricsMutation);
       this.resizeObserver.observe(this.target);
     }
 
@@ -70,7 +78,7 @@ export class GeometrySyncController {
     }
 
     if (typeof MutationObserver !== 'undefined') {
-      this.targetMutationObserver = new MutationObserver(this.scheduleSync);
+      this.targetMutationObserver = new MutationObserver(this.handleMetricsMutation);
       this.targetMutationObserver.observe(this.target, {
         attributes: true,
         attributeFilter: ['style', 'class', 'rows', 'cols']
@@ -80,7 +88,7 @@ export class GeometrySyncController {
         const themeCallback = this.onThemeHintChange;
         this.docThemeObserver = new MutationObserver(() => {
           themeCallback();
-          this.scheduleSync();
+          this.handleMetricsMutation();
         });
         this.docThemeObserver.observe(document.documentElement, {
           attributes: true,
@@ -90,9 +98,9 @@ export class GeometrySyncController {
     }
 
     window.addEventListener('scroll', this.scheduleSync, { capture: true, passive: true });
-    window.addEventListener('resize', this.scheduleSync, { passive: true });
+    window.addEventListener('resize', this.handleMetricsMutation, { passive: true });
     this.target.addEventListener('scroll', this.scheduleSync, { passive: true });
-    window.visualViewport?.addEventListener('resize', this.scheduleSync, { passive: true });
+    window.visualViewport?.addEventListener('resize', this.handleMetricsMutation, { passive: true });
     window.visualViewport?.addEventListener('scroll', this.scheduleSync, { passive: true });
   }
 }

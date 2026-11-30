@@ -1,6 +1,5 @@
 using Pero.Core.Document;
 using Pero.Engine.Structure;
-using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Configuration;
 
 namespace Pero.Languages.Uk_UA.Components.Segmentation.Rules;
@@ -35,7 +34,7 @@ public sealed class AbbreviationBoundaryRule : ISentenceBoundaryRule
         if (nextAfterClosing.IsLowerCase())
             return SentenceBoundaryDecision.DoNotBreak;
 
-        string textLower = effectivePrev.Text.ToLower(UkrainianLexer.UkCulture);
+        string textLower = effectivePrev.NormalizedText;
         if (IsCompositeAbbreviation(tokens, effectivePrevIndex, textLower))
             return next.IsCapitalized() ? SentenceBoundaryDecision.Break : SentenceBoundaryDecision.DoNotBreak;
 
@@ -177,7 +176,7 @@ public sealed class AbbreviationBoundaryRule : ISentenceBoundaryRule
             var (firstPart, _) = tokens.GetPreviousSignificantWithIndex(dotIndex);
             if (firstPart is { Kind: TokenKind.Word })
             {
-                string hyphenCompositeKey = $"{firstPart.Text.ToLower(UkrainianLexer.UkCulture)}.-{lastPartText}";
+                string hyphenCompositeKey = $"{firstPart.NormalizedText}.-{lastPartText}";
                 return _profile.StructuralAbbreviations.Contains(hyphenCompositeKey);
             }
 
@@ -189,7 +188,7 @@ public sealed class AbbreviationBoundaryRule : ISentenceBoundaryRule
             var (firstPart, _) = tokens.GetPreviousSignificantWithIndex(sepIndex);
             if (firstPart is { Kind: TokenKind.Word })
             {
-                string compositeKey = $"{firstPart.Text.ToLower(UkrainianLexer.UkCulture)}.{lastPartText}";
+                string compositeKey = $"{firstPart.NormalizedText}.{lastPartText}";
                 return _profile.StructuralAbbreviations.Contains(compositeKey);
             }
         }

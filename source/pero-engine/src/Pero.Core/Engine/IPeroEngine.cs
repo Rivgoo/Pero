@@ -7,7 +7,8 @@ using Pero.Core.Resources;
 namespace Pero.Core.Engine;
 
 /// <summary>
-/// Primary host-agnostic application facade exposing all Pero proofreading, inspection, and lexical capabilities.
+/// Primary host-agnostic application facade exposing all Pero proofreading, incremental session,
+/// inspection, and lexical capabilities.
 /// </summary>
 public interface IPeroEngine : IDisposable
 {
@@ -24,6 +25,10 @@ public interface IPeroEngine : IDisposable
 
     Result<AnalysisReport> Analyze(
         AnalysisCommand command,
+        CancellationToken cancellationToken = default);
+
+    Result<IncrementalAnalysisReport> AnalyzeIncremental(
+        IncrementalAnalysisCommand command,
         CancellationToken cancellationToken = default);
 
     Result<InspectionReport> Inspect(

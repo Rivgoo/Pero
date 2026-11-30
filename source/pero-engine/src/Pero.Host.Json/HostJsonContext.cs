@@ -13,6 +13,8 @@ namespace Pero.Host.Json;
 [JsonSerializable(typeof(HostInitializeResponseDto))]
 [JsonSerializable(typeof(HostAnalyzeRequestDto))]
 [JsonSerializable(typeof(HostAnalyzeResponseDto))]
+[JsonSerializable(typeof(HostIncrementalAnalyzeRequestDto))]
+[JsonSerializable(typeof(HostIncrementalAnalyzeResponseDto))]
 [JsonSerializable(typeof(HostInspectRequestDto))]
 [JsonSerializable(typeof(HostInspectResponseDto))]
 [JsonSerializable(typeof(HostLookupWordRequestDto))]

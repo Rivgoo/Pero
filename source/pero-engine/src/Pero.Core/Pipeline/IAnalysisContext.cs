@@ -21,6 +21,9 @@ public interface IAnalysisContext
     CancellationToken CancellationToken { get; }
     bool IsInspectionMode { get; }
 
+    bool ShouldAnalyzeSentence(int sentenceIndex) => true;
+    bool ShouldAnalyzeParagraph(int paragraphIndex) => true;
+
     void AddWarning(EngineWarning warning);
     void RecordSpellCheckTrace(SpellCheckTrace trace);
 }

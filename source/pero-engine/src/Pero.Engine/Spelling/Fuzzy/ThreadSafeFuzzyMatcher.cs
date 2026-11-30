@@ -8,7 +8,8 @@ namespace Pero.Engine.Spelling.Fuzzy;
 
 /// <summary>
 /// Thread-safe, branch-and-bound weighted Damerau-Levenshtein searcher traversing <see cref="FstAutomatonReader"/>
-/// using stack-allocated per-request DP buffers, Top-K retention, bounded caching, and a strict node-visit budget.
+/// using stack-allocated per-request DP buffers, strict edit-distance pruning, Top-K retention,
+/// zero-allocation rejection on full pools, bounded caching, and a strict node-visit budget.
 /// </summary>
 public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
 {
@@ -49,7 +50,7 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
         if (_cache.TryGetValue(targetWord, out CorrectionCandidate<TTag>[]? cached))
             return cached;
 
-        CorrectionCandidate<TTag>[] computed = SearchAutomaton(targetWord, cancellationToken);
+        CorrectionCandidate<TTag>[] computed = SearchAutomaton(targetWord, _options.MaxNodesVisited, cancellationToken);
         _cache.Set(targetWord, computed);
         return computed;
     }
@@ -58,7 +59,10 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
 
     public void ClearCache() => _cache.Clear();
 
-    private CorrectionCandidate<TTag>[] SearchAutomaton(string targetWord, CancellationToken cancellationToken)
+    private CorrectionCandidate<TTag>[] SearchAutomaton(
+        string targetWord,
+        int maxNodesVisited,
+        CancellationToken cancellationToken)
     {
         int len = targetWord.Length;
         Span<float> posMultipliers = stackalloc float[len];
@@ -100,6 +104,7 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
             depth: 0,
             in scratchpad,
             pool,
+            maxNodesVisited,
             ref nodesVisited,
             cancellationToken);
 
@@ -117,10 +122,11 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
         int depth,
         in MatcherScratchpad scratchpad,
         CandidatePool pool,
+        int maxNodesVisited,
         ref int nodesVisited,
         CancellationToken cancellationToken)
     {
-        if (nodesVisited >= _options.MaxNodesVisited)
+        if (nodesVisited >= maxNodesVisited)
             return;
 
         if ((nodesVisited & 0xFF) == 0)
@@ -128,7 +134,7 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
 
         nodesVisited++;
 
-        float dynamicBound = pool.WorstScore + _maxFrequencyBonus;
+        float dynamicBound = ComputeActiveDistanceBound(pool);
         if (!currentState.CanMatch(dynamicBound))
             return;
 
@@ -158,7 +164,7 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
 
         for (int i = 0; i < arcCount; i++)
         {
-            if (nodesVisited >= _options.MaxNodesVisited)
+            if (nodesVisited >= maxNodesVisited)
                 return;
 
             reader.ReadForwardArc(arcsOffset, i, out char transitionChar, out int nextOffset);
@@ -179,13 +185,19 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
                 nextDepth,
                 in scratchpad,
                 pool,
+                maxNodesVisited,
                 ref nodesVisited,
                 cancellationToken);
 
-            if (pool.IsFull && !currentState.CanMatch(pool.WorstScore + _maxFrequencyBonus))
+            if (pool.IsFull && !currentState.CanMatch(ComputeActiveDistanceBound(pool)))
                 return;
         }
     }
+
+    private float ComputeActiveDistanceBound(CandidatePool pool) =>
+        pool.IsFull
+            ? Math.Min(_options.MaxInitialDistance, pool.WorstScore + _maxFrequencyBonus)
+            : _options.MaxInitialDistance;
 
     private void TryCaptureCandidate(
         FstAutomatonReader reader,
@@ -200,6 +212,10 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
             return;
         }
 
+        float baseScore = distance - (frequency * _options.FrequencyWeight);
+        if (pool.IsFull && baseScore >= pool.WorstScore)
+            return;
+
         var tagsets = new TTag[ruleCount];
         for (int i = 0; i < ruleCount; i++)
         {
@@ -207,7 +223,6 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
             tagsets[i] = _lexicon.GetTagForForwardRule(ruleId);
         }
 
-        float baseScore = distance - (frequency * _options.FrequencyWeight);
         var candidate = new CorrectionCandidate<TTag>(
             form.ToString(),
             distance,

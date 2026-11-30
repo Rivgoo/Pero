@@ -7,20 +7,16 @@
     <Deterministic>true</Deterministic>
   </PropertyGroup>
 
-  <!--
-    Strict Governance Mode:
-    Opt-in per project via <PeroStrictMode>true</PeroStrictMode> during Stages 1-7
-    so legacy projects can still compile in Stage 0 before retirement in Stage 8.
-  -->
   <PropertyGroup Condition="'$(PeroStrictMode)' == 'true'">
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(PeroStrictMode)' == 'true' and '$(OutputType)' != 'Exe' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">
+  <PropertyGroup Condition="'$(PeroStrictMode)' == 'true' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
   </PropertyGroup>
 </Project>

@@ -4,8 +4,11 @@ import { storageRepository } from '../../core/services/StorageRepository';
 import { resolveThemeMode } from '../../core/services/ThemeService';
 import { ENGINE_LIMITS } from '../../shared/config/constants';
 import type {
+  Diagnostic,
+  IncrementalAnalyzeResponse,
   PresentedDiagnostic,
-  PresentedFix
+  PresentedFix,
+  ViewportHint
 } from '../../shared/contracts/engine.contracts';
 import type { PeroPreferences } from '../../shared/contracts/storage.contracts';
 import { detectElementSurfaceTheme } from '../../shared/lib/color/luminance';
@@ -28,6 +31,7 @@ import {
   computeAdaptiveDelayMs,
   isSentenceBoundaryInput
 } from './AdaptiveDebouncer';
+import { DeltaSyncCoordinator, type PreparedSyncPayload } from './DeltaSyncCoordinator';
 
 export interface WritingSessionHooks {
   readonly hostname: string;
@@ -48,12 +52,14 @@ export class WritingSession {
   private readonly statusPill: FieldStatusPill;
   private readonly geometrySync: GeometrySyncController;
   private readonly debouncer = new AdaptiveDebouncer();
+  private readonly deltaSync = new DeltaSyncCoordinator();
   private readonly systemColorMedia: MediaQueryList | null;
 
   private preferences: PeroPreferences;
   private diagnostics: ReadonlyArray<PresentedDiagnostic> = [];
   private lastKnownText = '';
-  private sequence = 0;
+  private continueTimer: number | null = null;
+  private layoutMetricsDirty = true;
   private isComposing = false;
   private isDestroyed = false;
 
@@ -100,7 +106,10 @@ export class WritingSession {
     this.geometrySync = new GeometrySyncController(
       element,
       () => this.syncGeometryAndRender(),
-      () => this.syncShadowTheme()
+      () => this.syncShadowTheme(),
+      () => {
+        this.layoutMetricsDirty = true;
+      }
     );
 
     this.systemColorMedia =
@@ -139,6 +148,9 @@ export class WritingSession {
     this.isDestroyed = true;
 
     this.debouncer.cancel();
+    this.cancelContinuationTimer();
+    this.deltaSync.bumpSequence();
+    this.deltaSync.reset();
     this.unbindEvents();
     this.restoreNativeSpellcheck();
 
@@ -179,6 +191,8 @@ export class WritingSession {
   private handleCompositionStart = (): void => {
     this.isComposing = true;
     this.debouncer.cancel();
+    this.cancelContinuationTimer();
+    this.deltaSync.bumpSequence();
     this.popover.dismiss();
   };
 
@@ -190,10 +204,11 @@ export class WritingSession {
   private handleInput = (event: Event): void => {
     if (this.isDestroyed || this.isComposing) return;
 
+    this.cancelContinuationTimer();
+    this.deltaSync.bumpSequence();
     this.popover.dismiss();
     const nextText = this.adapter.getText();
 
-    // Optimistic anti-flicker span shifting (Fixes P-04)
     if (this.diagnostics.length > 0 && nextText !== this.lastKnownText) {
       this.diagnostics = shiftDiagnosticsAfterEdit(this.lastKnownText, nextText, this.diagnostics);
       this.statusPill.setDiagnostics(this.diagnostics);
@@ -213,7 +228,6 @@ export class WritingSession {
   private handleClick = (): void => {
     this.statusPill.closeMenu();
 
-    // Do not pop open the correction card if the user just finished dragging a text selection
     if (!this.adapter.isSelectionCollapsed()) {
       return;
     }
@@ -255,7 +269,6 @@ export class WritingSession {
       return;
     }
 
-    // If the pointer is currently inside the open popover card, never let an underline beneath it hijack hover
     if (this.popover.isPointerInside() || this.popover.containsPoint(event.clientX, event.clientY)) {
       return;
     }
@@ -284,16 +297,25 @@ export class WritingSession {
 
   private runImmediateCheck(): void {
     this.debouncer.cancel();
+    this.cancelContinuationTimer();
     void this.executeAnalysis();
   }
 
   private async executeAnalysis(): Promise<void> {
     if (this.isDestroyed || this.isComposing) return;
 
-    const fullText = this.adapter.getText();
-    this.lastKnownText = fullText;
+    this.cancelContinuationTimer();
+    const rawText = this.adapter.getText();
+    const boundedText =
+      rawText.length > ENGINE_LIMITS.MaxDocumentChars
+        ? rawText.slice(0, ENGINE_LIMITS.MaxDocumentChars)
+        : rawText;
 
-    if (!shouldAnalyzeText(fullText)) {
+    this.lastKnownText = boundedText;
+
+    if (!shouldAnalyzeText(boundedText)) {
+      this.deltaSync.bumpSequence();
+      this.deltaSync.reset();
       this.diagnostics = [];
       this.statusPill.setDiagnostics([]);
       this.underlineLayer.clear();
@@ -302,91 +324,136 @@ export class WritingSession {
       return;
     }
 
-    const { sliceText, sliceOffset } = this.extractWindowForLargeDocument(fullText);
-
-    this.sequence++;
-    const currentSeq = this.sequence;
+    const currentSeq = this.deltaSync.bumpSequence();
     this.statusPill.setChecking();
 
-    const response = await EngineClient.analyzeText(sliceText, {
-      sessionIgnoredWords: Array.from(this.sessionIgnoredWords),
-      sessionKey: this.sessionKey,
-      sequence: currentSeq
-    });
+    let payload = this.deltaSync.prepareRequest(boundedText);
+    let response = await this.dispatchIncremental(payload, currentSeq);
 
-    if (this.isDestroyed || currentSeq !== this.sequence || response.superseded) {
+    if (this.isDestroyed || !this.deltaSync.isCurrentSequence(currentSeq) || response.superseded) {
       return;
     }
 
+    // Self-healing resync if offscreen worker restarted after idle or version drifted
+    if (response.isSuccess && response.resyncRequired) {
+      this.deltaSync.acknowledgeResponse(boundedText, response.appliedVersion, true);
+      payload = this.deltaSync.prepareRequest(boundedText, true);
+      response = await this.dispatchIncremental(payload, currentSeq);
+
+      if (this.isDestroyed || !this.deltaSync.isCurrentSequence(currentSeq) || response.superseded) {
+        return;
+      }
+    }
+
+    this.applyIncrementalResponse(boundedText, response, currentSeq);
+  }
+
+  private async continueIncrementalAnalysis(expectedSequence: number): Promise<void> {
+    if (this.isDestroyed || this.isComposing || !this.deltaSync.isCurrentSequence(expectedSequence)) {
+      return;
+    }
+
+    const contPayload = this.deltaSync.prepareContinue();
+    if (!contPayload) {
+      return;
+    }
+
+    const ackedTextSnapshot = this.deltaSync.getAckedText();
+    const response = await this.dispatchIncremental(contPayload, expectedSequence);
+    if (this.isDestroyed || !this.deltaSync.isCurrentSequence(expectedSequence) || response.superseded) {
+      return;
+    }
+
+    if (response.isSuccess && response.resyncRequired) {
+      void this.executeAnalysis();
+      return;
+    }
+
+    this.applyIncrementalResponse(ackedTextSnapshot, response, expectedSequence);
+  }
+
+  private async dispatchIncremental(
+    payload: PreparedSyncPayload,
+    sequence: number
+  ): Promise<IncrementalAnalyzeResponse> {
+    return EngineClient.analyzeIncremental({
+      sessionKey: this.sessionKey,
+      baseVersion: payload.baseVersion,
+      targetVersion: payload.targetVersion,
+      mode: payload.mode,
+      fullText: payload.fullText,
+      edit: payload.edit,
+      expectedRawLength: payload.expectedRawLength,
+      expectedFnv1a32: payload.expectedFnv1a32,
+      viewport: this.buildViewportHint(),
+      timeBudgetMs: ENGINE_LIMITS.IncrementalTimeBudgetMs,
+      sessionIgnoredWords: Array.from(this.sessionIgnoredWords),
+      sequence
+    });
+  }
+
+  private applyIncrementalResponse(
+    textSnapshot: string,
+    response: IncrementalAnalyzeResponse,
+    currentSeq: number
+  ): void {
     if (!response.isSuccess) {
       this.statusPill.setDiagnostics(this.diagnostics);
       return;
     }
 
-    const hydrated = response.diagnostics
-      .map((raw) => {
-        const offsetAdjusted =
-          sliceOffset === 0
-            ? raw
-            : {
-                ...raw,
-                span: { start: raw.span.start + sliceOffset, length: raw.span.length },
-                fixes: raw.fixes.map((fix) => ({
-                  ...fix,
-                  edits: fix.edits.map((edit) => ({
-                    ...edit,
-                    span: { start: edit.span.start + sliceOffset, length: edit.span.length }
-                  }))
-                }))
-              };
-        return IssuePresenter.hydrate(offsetAdjusted);
-      })
-      .filter((diag) => !this.sessionDismissedKeys.has(this.buildDismissKey(diag)));
+    this.deltaSync.acknowledgeResponse(textSnapshot, response.appliedVersion, response.resyncRequired);
 
+    const hydrated = this.hydrateDiagnostics(response.diagnostics);
     this.diagnostics = hydrated;
-    this.statusPill.setDiagnostics(hydrated);
     this.syncGeometryAndRender();
+
+    if (response.isComplete) {
+      this.statusPill.setDiagnostics(hydrated);
+    } else {
+      this.statusPill.setChecking();
+      this.continueTimer = window.setTimeout(() => {
+        this.continueTimer = null;
+        void this.continueIncrementalAnalysis(currentSeq);
+      }, 0);
+    }
   }
 
-  private extractWindowForLargeDocument(text: string): {
-    readonly sliceText: string;
-    readonly sliceOffset: number;
-  } {
-    const limit = ENGINE_LIMITS.MaxViewportWindowChars;
-    if (text.length <= limit) {
-      return { sliceText: text, sliceOffset: 0 };
-    }
+  private hydrateDiagnostics(rawDiagnostics: ReadonlyArray<Diagnostic>): ReadonlyArray<PresentedDiagnostic> {
+    return rawDiagnostics
+      .map((raw) => IssuePresenter.hydrate(raw))
+      .filter((diag) => !this.sessionDismissedKeys.has(this.buildDismissKey(diag)));
+  }
 
-    const caret = this.adapter.getCaretOffset() ?? 0;
-    const half = Math.floor(limit / 2);
-    let start = Math.max(0, caret - half);
-    let end = Math.min(text.length, start + limit);
+  private buildViewportHint(): ViewportHint {
+    const caret = Math.max(0, this.adapter.getCaretOffset() ?? 0);
+    const clipRect = computeAncestorClipRect(this.element);
+    const range = this.adapter.estimateVisibleTextRange?.(clipRect);
 
-    if (start > 0) {
-      const nl = text.indexOf('\n', start);
-      if (nl >= 0 && nl < caret) {
-        start = nl + 1;
-      }
-    }
-    if (end < text.length) {
-      const nl = text.lastIndexOf('\n', end);
-      if (nl > caret) {
-        end = nl;
-      }
+    if (range) {
+      return {
+        caretOffset: caret,
+        visibleStartOffset: range.start,
+        visibleEndOffset: range.end
+      };
     }
 
     return {
-      sliceText: text.slice(start, end),
-      sliceOffset: start
+      caretOffset: caret,
+      visibleStartOffset: Math.max(0, caret - 2_000),
+      visibleEndOffset: caret + 2_000
     };
   }
 
   private syncGeometryAndRender(): void {
     if (this.isDestroyed || !this.element.isConnected) return;
 
-    this.adapter.syncStyleMetrics();
-    const clipRect = computeAncestorClipRect(this.element);
+    if (this.layoutMetricsDirty) {
+      this.adapter.syncStyleMetrics();
+      this.layoutMetricsDirty = false;
+    }
 
+    const clipRect = computeAncestorClipRect(this.element);
     this.statusPill.syncPosition(clipRect);
 
     if (this.diagnostics.length === 0) {
@@ -407,6 +474,8 @@ export class WritingSession {
   }
 
   private applyFix(diagnostic: PresentedDiagnostic, fix: PresentedFix): void {
+    this.cancelContinuationTimer();
+    this.deltaSync.bumpSequence();
     const before = this.adapter.getText();
     const ok = this.adapter.applyFix(diagnostic, fix);
     if (!ok) {
@@ -520,6 +589,13 @@ export class WritingSession {
       this.element.setAttribute('spellcheck', this.originalSpellcheckAttr);
     }
     this.suppressedSpellcheck = false;
+  }
+
+  private cancelContinuationTimer(): void {
+    if (this.continueTimer !== null) {
+      window.clearTimeout(this.continueTimer);
+      this.continueTimer = null;
+    }
   }
 
   private buildDismissKey(diagnostic: PresentedDiagnostic): string {

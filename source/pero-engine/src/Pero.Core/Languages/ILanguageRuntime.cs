@@ -22,6 +22,12 @@ public interface ILanguageRuntime : IDisposable
         IPeroLogger logger,
         CancellationToken cancellationToken);
 
+    Result<IncrementalAnalysisReport> ExecuteIncrementalAnalysis(
+        IncrementalAnalysisCommand command,
+        IUserLexicon? userLexicon,
+        IPeroLogger logger,
+        CancellationToken cancellationToken);
+
     Result<InspectionReport> ExecuteInspection(
         InspectionCommand command,
         IUserLexicon? userLexicon,

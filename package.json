@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "//--- BUILD SCRIPTS ---//": "",
-    "build:engine": "dotnet publish ./source/pero-engine/src/Pero.WasmHost -c Release -o ./build/engine/",
+    "build:engine": "dotnet publish ./source/pero-engine/src/Pero.WasmHost -c Release -o ./build/engine/ -m -maxcpucount",
     "copy:wasm": "shx mkdir -p ./source/pero-browser/public/wasm/ && shx cp -r ./build/engine/wwwroot/_framework/* ./source/pero-browser/public/wasm/",
     "build:browser": "npm run build -w pero-browser",
     "clean:wasm": "shx rm -rf ./source/pero-browser/public/wasm/",

@@ -12,6 +12,8 @@ public sealed class ArbitrationStage : IPipelineStage
         _arbiter = arbiter;
     }
 
+    internal IDiagnosticArbiter Arbiter => _arbiter;
+
     public string Name => "Arbitration";
 
     public void Execute(IPipelineContext context)

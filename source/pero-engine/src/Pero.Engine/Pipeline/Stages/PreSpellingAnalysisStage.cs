@@ -20,6 +20,8 @@ public sealed class PreSpellingAnalysisStage : IPipelineStage
         _components = components.ToArray();
     }
 
+    internal IReadOnlyList<IAnalysisComponent> Components => _components;
+
     public string Name => "PreSpellingAnalysis";
 
     public void Execute(IPipelineContext context)
@@ -69,6 +71,9 @@ internal static class AnalyzerStageExecutor
                 for (int p = 0; p < paragraphs.Count; p++)
                 {
                     context.CancellationToken.ThrowIfCancellationRequested();
+                    if (!context.ShouldAnalyzeParagraph(p))
+                        continue;
+
                     paragraphAnalyzer.Analyze(paragraphs[p], context, context.Collector);
                 }
             }
@@ -78,6 +83,9 @@ internal static class AnalyzerStageExecutor
                 for (int s = 0; s < sentences.Count; s++)
                 {
                     context.CancellationToken.ThrowIfCancellationRequested();
+                    if (!context.ShouldAnalyzeSentence(s))
+                        continue;
+
                     sentenceAnalyzer.Analyze(sentences[s], context, context.Collector);
                 }
             }

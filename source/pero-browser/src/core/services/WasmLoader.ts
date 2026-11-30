@@ -5,6 +5,8 @@ import type {
   CatalogResponse,
   EngineLifecycleState,
   EngineStatusResponse,
+  IncrementalAnalyzeRequest,
+  IncrementalAnalyzeResponse,
   InitializeRequest,
   InitializeResponse,
   InspectRequest,
@@ -21,6 +23,7 @@ interface DotnetEngine {
   readonly InitializeAsync: (optionsJson?: string) => Promise<string>;
   readonly SetDebugLogging: (enabled: boolean) => void;
   readonly Analyze: (requestJson: string) => string;
+  readonly AnalyzeIncremental: (requestJson: string) => string;
   readonly Inspect: (requestJson: string) => string;
   readonly LookupWord: (requestJson: string) => string;
   readonly GetCatalog: () => string;
@@ -157,6 +160,67 @@ export class WasmLoader {
     }
   }
 
+  analyzeIncremental(request: IncrementalAnalyzeRequest): IncrementalAnalyzeResponse {
+    const engine = this.requireEngine();
+    const startMs = performance.now();
+    const shouldLog = this.logger.getIsEnabled();
+
+    const cleanDto: IncrementalAnalyzeRequest = {
+      requestId: request.requestId,
+      sessionKey: request.sessionKey,
+      baseVersion: request.baseVersion,
+      targetVersion: request.targetVersion,
+      mode: request.mode,
+      languageCode: request.languageCode,
+      fullText: request.fullText,
+      edit: request.edit,
+      expectedRawLength: request.expectedRawLength,
+      expectedFnv1a32: request.expectedFnv1a32,
+      viewport: request.viewport,
+      disabledRules: request.disabledRules,
+      disabledCategories: request.disabledCategories,
+      severityOverrides: request.severityOverrides,
+      sessionIgnoredWords: request.sessionIgnoredWords,
+      languageOptions: request.languageOptions,
+      maxSuggestionsPerDiagnostic: request.maxSuggestionsPerDiagnostic,
+      timeBudgetMs: request.timeBudgetMs,
+      includeTelemetry: request.includeTelemetry
+    };
+
+    try {
+      const jsonIn = JSON.stringify(cleanDto);
+      if (shouldLog) {
+        this.logger.logRequest('AnalyzeIncremental', jsonIn);
+      }
+
+      const jsonOut = engine.AnalyzeIncremental(jsonIn);
+      const endMs = performance.now();
+
+      if (shouldLog) {
+        this.logger.logResponse('AnalyzeIncremental', jsonOut, endMs - startMs);
+      }
+
+      return JSON.parse(jsonOut) as IncrementalAnalyzeResponse;
+    } catch (error: unknown) {
+      console.error('Pero: AnalyzeIncremental execution failed', error);
+      return {
+        requestId: request.requestId,
+        isSuccess: false,
+        appliedVersion: 0,
+        resyncRequired: false,
+        isComplete: false,
+        processedChunksCount: 0,
+        pendingChunksCount: 0,
+        diagnostics: [],
+        error: {
+          code: 'Wasm.AnalyzeIncrementalFailed',
+          description: error instanceof Error ? error.message : String(error),
+          errorType: 'Failure'
+        }
+      };
+    }
+  }
+
   inspect(request: InspectRequest): InspectResponse {
     const engine = this.requireEngine();
     const startMs = performance.now();
@@ -217,8 +281,8 @@ export class WasmLoader {
         requestId: request.requestId,
         isSuccess: false,
         languageCode: request.languageCode,
-        queryWord: request.word,
-        normalizedWord: request.word,
+        queryWord: wordFallback(request.word),
+        normalizedWord: wordFallback(request.word),
         isKnownInUserLexicon: false,
         entries: [],
         paradigms: [],
@@ -375,4 +439,8 @@ export class WasmLoader {
       throw new Error(`Pero: WASM Load Failed - ${message}`);
     }
   }
+}
+
+function wordFallback(word: string): string {
+  return word;
 }

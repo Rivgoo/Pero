@@ -16,6 +16,8 @@ public sealed class PostSpellingAnalysisStage : IPipelineStage
         _components = components.ToArray();
     }
 
+    internal IReadOnlyList<IAnalysisComponent> Components => _components;
+
     public string Name => "PostSpellingAnalysis";
 
     public void Execute(IPipelineContext context)

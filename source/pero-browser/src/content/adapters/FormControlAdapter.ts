@@ -9,7 +9,7 @@ import {
   type ViewportRect
 } from '../geometry/AncestorClipCalculator';
 import { buildDiagnosticId, type MeasuredDiagnostic } from '../geometry/HitTestIndex';
-import type { IEditableTargetAdapter } from './IEditableTargetAdapter';
+import type { IEditableTargetAdapter, VisibleTextRange } from './IEditableTargetAdapter';
 
 const MIRRORED_STYLE_PROPS = [
   'direction',
@@ -41,7 +41,7 @@ const MIN_WHITESPACE_RECT_WIDTH = 8;
 
 /**
  * Off-screen style-synchronized measurement adapter for <textarea> and <input>.
- * Projects Range.getClientRects() from an isolated Shadow DOM mirror into exact viewport coordinates.
+ * Separates style metric mirroring from scroll-time layout projection and skips off-screen measurements.
  */
 export class FormControlAdapter implements IEditableTargetAdapter {
   readonly element: HTMLInputElement | HTMLTextAreaElement;
@@ -51,6 +51,9 @@ export class FormControlAdapter implements IEditableTargetAdapter {
   private readonly textNode: Text;
   private lastMirroredText = '';
   private inputVerticalOffset = 0;
+  private cachedBorderLeft = 0;
+  private cachedBorderTop = 0;
+  private isHorizontalWritingMode = true;
 
   constructor(
     element: HTMLInputElement | HTMLTextAreaElement,
@@ -103,6 +106,10 @@ export class FormControlAdapter implements IEditableTargetAdapter {
       this.mirror.style[prop] = computed[prop];
     }
 
+    this.cachedBorderLeft = Number.parseFloat(computed.borderLeftWidth) || 0;
+    this.cachedBorderTop = Number.parseFloat(computed.borderTopWidth) || 0;
+    this.isHorizontalWritingMode = !computed.writingMode || computed.writingMode.startsWith('horizontal');
+
     if (this.kind === 'textarea') {
       this.mirror.style.whiteSpace = 'pre-wrap';
       this.mirror.style.overflowWrap = computed.overflowWrap || 'break-word';
@@ -114,7 +121,6 @@ export class FormControlAdapter implements IEditableTargetAdapter {
       this.mirror.style.wordBreak = 'normal';
     }
 
-    // Width equals target.clientWidth so vertical scrollbars never skew wrap lines
     const effectiveWidth =
       this.element.clientWidth > 0
         ? this.element.clientWidth
@@ -126,6 +132,27 @@ export class FormControlAdapter implements IEditableTargetAdapter {
     } else {
       this.inputVerticalOffset = 0;
     }
+  }
+
+  estimateVisibleTextRange(): VisibleTextRange {
+    const len = this.element.value.length;
+    if (this.kind === 'input' || len <= 3_000) {
+      return { start: 0, end: len };
+    }
+
+    const scrollHeight = Math.max(1, this.element.scrollHeight);
+    const clientHeight = Math.max(1, this.element.clientHeight);
+    if (scrollHeight <= clientHeight + 2) {
+      return { start: 0, end: len };
+    }
+
+    const topRatio = Math.max(0, Math.min(1, this.element.scrollTop / scrollHeight));
+    const bottomRatio = Math.max(topRatio, Math.min(1, (this.element.scrollTop + clientHeight) / scrollHeight));
+
+    return {
+      start: Math.max(0, Math.floor(topRatio * len) - 1_500),
+      end: Math.min(len, Math.ceil(bottomRatio * len) + 1_500)
+    };
   }
 
   measureDiagnostics(
@@ -143,18 +170,20 @@ export class FormControlAdapter implements IEditableTargetAdapter {
     }
 
     const targetRect = this.element.getBoundingClientRect();
-    const targetComputed = window.getComputedStyle(this.element);
-    const borderLeft = Number.parseFloat(targetComputed.borderLeftWidth) || 0;
-    const borderTop = Number.parseFloat(targetComputed.borderTopWidth) || 0;
     const mirrorRect = this.mirror.getBoundingClientRect();
 
-    const offsetX = targetRect.left + borderLeft - mirrorRect.left - this.element.scrollLeft;
+    const offsetX = targetRect.left + this.cachedBorderLeft - mirrorRect.left - this.element.scrollLeft;
     const offsetY =
-      targetRect.top + borderTop - mirrorRect.top - this.element.scrollTop + this.inputVerticalOffset;
+      targetRect.top +
+      this.cachedBorderTop -
+      mirrorRect.top -
+      this.element.scrollTop +
+      this.inputVerticalOffset;
 
     const range = document.createRange();
     const measured: MeasuredDiagnostic[] = [];
     const maxOffset = text.length;
+    const canEarlyBreakBelowFold = this.kind === 'textarea' && this.isHorizontalWritingMode;
 
     for (const diagnostic of diagnostics) {
       const start = Math.max(0, Math.min(maxOffset, diagnostic.span.start));
@@ -164,17 +193,28 @@ export class FormControlAdapter implements IEditableTargetAdapter {
 
       if (isZeroLength) {
         const anchorRect = this.measureZeroLengthCaret(range, start, maxOffset, offsetX, offsetY);
-        if (anchorRect && isRectVisibleInClip(anchorRect, clipRect)) {
-          rects.push(anchorRect);
+        if (anchorRect) {
+          if (canEarlyBreakBelowFold && anchorRect.top > clipRect.bottom + 240) {
+            break;
+          }
+          if (isRectVisibleInClip(anchorRect, clipRect)) {
+            rects.push(anchorRect);
+          }
         }
       } else {
         range.setStart(this.textNode, start);
         range.setEnd(this.textNode, end);
         const clientRects = range.getClientRects();
 
+        let pastBottomFold = false;
         for (let i = 0; i < clientRects.length; i++) {
           const raw = clientRects.item(i);
           if (!raw) continue;
+
+          if (i === 0 && canEarlyBreakBelowFold && raw.top + offsetY > clipRect.bottom + 240) {
+            pastBottomFold = true;
+            break;
+          }
 
           const width =
             raw.width < 1 && diagnostic.originalText.trim().length === 0
@@ -192,6 +232,10 @@ export class FormControlAdapter implements IEditableTargetAdapter {
           if (isRectVisibleInClip(projected, clipRect)) {
             rects.push(projected);
           }
+        }
+
+        if (pastBottomFold) {
+          break;
         }
       }
 

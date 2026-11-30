@@ -8,8 +8,7 @@ namespace Pero.Engine.PreTokenization.Detectors;
 
 /// <summary>
 /// Linear-time, ReDoS-immune inline code detector combining <see cref="RegexOptions.NonBacktracking"/>
-/// syntax triggers, balanced brace scanning, and single-pass stack-based HTML/XML tag scanning.
-/// Eliminates prose-swallowing bugs on natural-language occurrences of words like "select" or "update".
+/// syntax triggers, balanced brace scanning, ASCII-gated signal filtering, and single-pass HTML/XML tag scanning.
 /// </summary>
 public sealed partial class SafeCodeBlockDetector : ITextFragmentDetector
 {
@@ -19,10 +18,11 @@ public sealed partial class SafeCodeBlockDetector : ITextFragmentDetector
     private static readonly SearchValues<char> _anyCodeTrigger =
         SearchValues.Create("{}()<>;:=$.@#|/\\");
 
+    private static readonly SearchValues<char> _strongInlineTriggers =
+        SearchValues.Create("=$@|");
+
     private static readonly SearchValues<char> _braceHeaderTriggers = SearchValues.Create("{");
     private static readonly SearchValues<char> _angleTriggers = SearchValues.Create("<");
-    private static readonly SearchValues<char> _sqlTriggers = SearchValues.Create(";");
-    private static readonly SearchValues<char> _inlineTriggers = SearchValues.Create(":=>;.$@|");
 
     public int Priority => 100;
     public EntityKind EntityKind => EntityKind.CodeSnippet;
@@ -35,7 +35,8 @@ public sealed partial class SafeCodeBlockDetector : ITextFragmentDetector
         if (text.IsEmpty)
             return;
 
-        if (!text.ContainsAny(_anyCodeTrigger) && !ContainsKeywordIndicator(text))
+        bool hasKeyword = ContainsKeywordIndicator(text);
+        if (!text.ContainsAny(_anyCodeTrigger) && !hasKeyword)
             return;
 
         var candidates = new List<TextSpan>();
@@ -49,10 +50,10 @@ public sealed partial class SafeCodeBlockDetector : ITextFragmentDetector
             CollectHtmlXmlBlocks(text, candidates, cancellationToken);
         }
 
-        if (text.ContainsAny(_sqlTriggers))
+        if (HasSqlSignal(text))
             CollectRegexMatches(text, SqlStatementPattern(), candidates, cancellationToken);
 
-        if (text.ContainsAny(_inlineTriggers) || ContainsKeywordIndicator(text))
+        if (hasKeyword || HasInlineCodeSignal(text))
             CollectRegexMatches(text, InlineCodePatterns(), candidates, cancellationToken);
 
         if (candidates.Count == 0)
@@ -65,7 +66,7 @@ public sealed partial class SafeCodeBlockDetector : ITextFragmentDetector
         });
 
         int occupiedEnd = 0;
-        foreach (var span in candidates)
+        foreach (TextSpan span in candidates)
         {
             if (span.Start < occupiedEnd || span.Length == 0)
                 continue;
@@ -76,12 +77,66 @@ public sealed partial class SafeCodeBlockDetector : ITextFragmentDetector
         }
     }
 
+    private static bool HasSqlSignal(ReadOnlySpan<char> text) =>
+        text.Contains(';') &&
+        (text.Contains("SELECT", StringComparison.Ordinal) ||
+         text.Contains("INSERT", StringComparison.Ordinal) ||
+         text.Contains("UPDATE", StringComparison.Ordinal) ||
+         text.Contains("DELETE", StringComparison.Ordinal) ||
+         text.Contains("DROP", StringComparison.Ordinal));
+
+    private static bool HasInlineCodeSignal(ReadOnlySpan<char> text)
+    {
+        if (text.ContainsAny(_strongInlineTriggers))
+            return true;
+
+        if (text.Contains("=>", StringComparison.Ordinal) || text.Contains(":=", StringComparison.Ordinal))
+            return true;
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+
+            if (c == '.' && i > 0 && i + 1 < text.Length &&
+                IsAsciiIdentChar(text[i - 1]) && IsAsciiIdentStart(text[i + 1]))
+            {
+                return true;
+            }
+
+            if (c == ':' && i > 0 && IsAsciiIdentChar(text[i - 1]))
+                return true;
+
+            if (c == ';' && ContainsInlineStatementDecl(text))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool ContainsInlineStatementDecl(ReadOnlySpan<char> text) =>
+        text.Contains('[') ||
+        text.Contains("var ", StringComparison.Ordinal) ||
+        text.Contains("let ", StringComparison.Ordinal) ||
+        text.Contains("const ", StringComparison.Ordinal) ||
+        text.Contains("int ", StringComparison.Ordinal) ||
+        text.Contains("string ", StringComparison.Ordinal) ||
+        text.Contains("bool ", StringComparison.Ordinal) ||
+        text.Contains("double ", StringComparison.Ordinal) ||
+        text.Contains("float ", StringComparison.Ordinal) ||
+        text.Contains("char ", StringComparison.Ordinal) ||
+        text.Contains("auto ", StringComparison.Ordinal) ||
+        text.Contains("val ", StringComparison.Ordinal) ||
+        text.Contains("local ", StringComparison.Ordinal);
+
     private static bool ContainsKeywordIndicator(ReadOnlySpan<char> text) =>
         text.Contains("def ", StringComparison.Ordinal) ||
         text.Contains("data class ", StringComparison.Ordinal) ||
         text.Contains("MOV ", StringComparison.Ordinal) ||
         text.Contains("XOR ", StringComparison.Ordinal) ||
         text.Contains("SUB ", StringComparison.Ordinal) ||
+        text.Contains("INT ", StringComparison.Ordinal) ||
+        text.Contains("PUSH ", StringComparison.Ordinal) ||
+        text.Contains("POP ", StringComparison.Ordinal) ||
         text.Contains("npm ", StringComparison.Ordinal) ||
         text.Contains("dotnet ", StringComparison.Ordinal) ||
         text.Contains("git ", StringComparison.Ordinal) ||
@@ -373,6 +428,8 @@ public sealed partial class SafeCodeBlockDetector : ITextFragmentDetector
         }
     }
 
+    private static bool IsAsciiIdentStart(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or '_';
+    private static bool IsAsciiIdentChar(char c) => IsAsciiIdentStart(c) || c is >= '0' and <= '9';
     private static bool IsAsciiLowerLetter(char c) => c is >= 'a' and <= 'z';
     private static bool IsAsciiTagNameChar(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9');
 

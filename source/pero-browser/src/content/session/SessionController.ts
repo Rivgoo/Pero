@@ -1,3 +1,4 @@
+import { EngineClient } from '../../core/services/EngineClient';
 import {
   sanitizeExclusions,
   sanitizePreferences,
@@ -191,6 +192,9 @@ export class SessionController {
   private handleStorageChange(
     changes: Readonly<Record<string, { oldValue?: unknown; newValue?: unknown }>>
   ): void {
+    // Ensure EngineClient's in-memory profile/preferences cache updates BEFORE triggering any recheck
+    EngineClient.applyStorageChanges(changes);
+
     const prefChange = changes[StorageKeys.Preferences];
     if (prefChange?.newValue !== undefined) {
       this.preferences = sanitizePreferences(prefChange.newValue);

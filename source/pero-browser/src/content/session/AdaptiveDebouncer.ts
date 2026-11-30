@@ -4,13 +4,10 @@ export function computeAdaptiveDelayMs(textLength: number, isBoundaryTrigger: bo
   if (isBoundaryTrigger) {
     return 140;
   }
-  if (textLength < 1_500) {
-    return 320;
+  if (textLength < 4_000) {
+    return 240;
   }
-  if (textLength < 8_000) {
-    return 500;
-  }
-  return 700;
+  return 280;
 }
 
 export function isSentenceBoundaryInput(data: string | null | undefined, inputType?: string): boolean {

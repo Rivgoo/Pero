@@ -9,7 +9,7 @@ import {
   type ViewportRect
 } from '../geometry/AncestorClipCalculator';
 import { buildDiagnosticId, type MeasuredDiagnostic } from '../geometry/HitTestIndex';
-import type { IEditableTargetAdapter } from './IEditableTargetAdapter';
+import type { IEditableTargetAdapter, VisibleTextRange } from './IEditableTargetAdapter';
 
 export interface TextRunSegment<TNode = Text> {
   readonly startOffset: number;
@@ -78,17 +78,32 @@ export function resolveSegmentOffset<TNode>(
 
 /**
  * Zero-DOM-mutation adapter for contenteditable editors (Gmail, Notion, ProseMirror, Lexical, TipTap, Quill).
- * Builds a virtual flat text projection with block-boundary newlines and measures live DOM Ranges.
+ * Uses a MutationObserver-gated projection cache so repeated getText/getCaretOffset/measureDiagnostics calls
+ * within the same frame avoid redundant DOM tree walks.
  */
 export class ContentEditableAdapter implements IEditableTargetAdapter {
   readonly element: HTMLElement;
   readonly kind = 'contenteditable' as const;
 
+  private readonly mutationObserver: MutationObserver | null = null;
   private segments: TextRunSegment<Text>[] = [];
   private projectedText = '';
+  private projectionDirty = true;
 
   constructor(element: HTMLElement) {
     this.element = element;
+
+    if (typeof MutationObserver !== 'undefined') {
+      this.mutationObserver = new MutationObserver(() => {
+        this.projectionDirty = true;
+      });
+      this.mutationObserver.observe(this.element, {
+        characterData: true,
+        childList: true,
+        subtree: true
+      });
+    }
+
     this.rebuildProjection();
   }
 
@@ -141,6 +156,42 @@ export class ContentEditableAdapter implements IEditableTargetAdapter {
 
   syncStyleMetrics(): void {
     // Live DOM measurement uses the editor's own layout directly
+  }
+
+  estimateVisibleTextRange(clipRect: ViewportRect): VisibleTextRange | null {
+    this.rebuildProjection();
+    const len = this.projectedText.length;
+    if (len <= 4_000) {
+      return { start: 0, end: len };
+    }
+
+    const caret = this.getCaretOffset();
+    if (typeof document.caretRangeFromPoint === 'function' && clipRect.width > 0 && clipRect.height > 0) {
+      const topRange = document.caretRangeFromPoint(
+        Math.round(clipRect.left + 12),
+        Math.round(clipRect.top + 12)
+      );
+      const bottomRange = document.caretRangeFromPoint(
+        Math.round(clipRect.right - 12),
+        Math.round(clipRect.bottom - 12)
+      );
+
+      const startOffset = topRange ? this.resolveRangeToFlatOffset(topRange) : null;
+      const endOffset = bottomRange ? this.resolveRangeToFlatOffset(bottomRange) : null;
+
+      if (startOffset !== null && endOffset !== null && endOffset >= startOffset) {
+        return {
+          start: Math.max(0, startOffset - 500),
+          end: Math.min(len, endOffset + 500)
+        };
+      }
+    }
+
+    const center = caret ?? 0;
+    return {
+      start: Math.max(0, center - 2_500),
+      end: Math.min(len, center + 2_500)
+    };
   }
 
   measureDiagnostics(
@@ -216,6 +267,7 @@ export class ContentEditableAdapter implements IEditableTargetAdapter {
   }
 
   applyFix(diagnostic: PresentedDiagnostic, fix: PresentedFix): boolean {
+    this.projectionDirty = true;
     this.rebuildProjection();
     if (!matchesDiagnosticOriginal(this.projectedText, diagnostic)) {
       return false;
@@ -228,6 +280,7 @@ export class ContentEditableAdapter implements IEditableTargetAdapter {
     this.element.focus();
 
     for (const edit of sortedEdits) {
+      this.projectionDirty = true;
       this.rebuildProjection();
       const startPos = resolveSegmentOffset(this.segments, edit.span.start, false);
       const endPos =
@@ -267,15 +320,36 @@ export class ContentEditableAdapter implements IEditableTargetAdapter {
       }
     }
 
+    this.projectionDirty = true;
     return true;
   }
 
   destroy(): void {
+    this.mutationObserver?.disconnect();
     this.segments = [];
     this.projectedText = '';
+    this.projectionDirty = true;
+  }
+
+  private resolveRangeToFlatOffset(range: Range): number | null {
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE || !this.element.contains(node)) {
+      return null;
+    }
+
+    for (const seg of this.segments) {
+      if (seg.node === node) {
+        return seg.startOffset + Math.min(range.startOffset, seg.endOffset - seg.startOffset);
+      }
+    }
+    return null;
   }
 
   private rebuildProjection(): void {
+    if (!this.projectionDirty) {
+      return;
+    }
+
     const segments: TextRunSegment<Text>[] = [];
     const chunks: string[] = [];
     let offset = 0;
@@ -338,5 +412,6 @@ export class ContentEditableAdapter implements IEditableTargetAdapter {
     walk(this.element);
     this.segments = segments;
     this.projectedText = chunks.join('');
+    this.projectionDirty = false;
   }
 }

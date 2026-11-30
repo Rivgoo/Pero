@@ -100,7 +100,7 @@ public sealed class GenerateTestsCommand
         sw.Stop();
 
         string outPath = _fileLocator.GetGeneratedTestsOutputPath();
-        string json = JsonSerializer.Serialize(testSuite, ConsoleJsonContext.RelaxedOptions);
+        string json = JsonSerializer.Serialize(testSuite, ConsoleJsonContext.RelaxedContext.SpellingTestSuite);
         File.WriteAllText(outPath, json);
 
         _ui.ShowSuccess($"\n\nSuccessfully generated {testSuite.Cases.Count:N0} tests in {sw.Elapsed.TotalSeconds:F1} s.");
@@ -165,7 +165,6 @@ public sealed class GenerateTestsCommand
 
                 string formattedTypo = MatchCapitalization(generated.Value.Typo, originalWord);
 
-                // Replace strictly the chosen token occurrence (avoiding regex \b breakage on apostrophes)
                 string inputContext = string.Concat(
                     phrase.AsSpan(0, targetSpan.Start),
                     formattedTypo,

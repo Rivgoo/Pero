@@ -1,5 +1,6 @@
 import type {
   AnalyzeRequest,
+  IncrementalAnalyzeRequest,
   InspectRequest,
   LookupWordRequest,
   UserLexiconRequest
@@ -11,6 +12,7 @@ export const MessageTypes = {
   Ping: 'OFFSCREEN_PING',
 
   EngineAnalyze: 'ENGINE_ANALYZE',
+  EngineAnalyzeIncremental: 'ENGINE_ANALYZE_INCREMENTAL',
   EngineInspect: 'ENGINE_INSPECT',
   EngineLookupWord: 'ENGINE_LOOKUP_WORD',
   EngineGetCatalog: 'ENGINE_GET_CATALOG',
@@ -26,6 +28,10 @@ export type MessageType = (typeof MessageTypes)[keyof typeof MessageTypes];
 
 export interface EngineAnalyzeEnvelope extends AnalyzeRequest {
   readonly sessionKey?: string;
+  readonly sequence?: number;
+}
+
+export interface EngineAnalyzeIncrementalEnvelope extends IncrementalAnalyzeRequest {
   readonly sequence?: number;
 }
 
@@ -51,6 +57,12 @@ export interface EngineAnalyzeMessage<TTarget extends 'background' | 'offscreen'
   readonly target: TTarget;
   readonly type: typeof MessageTypes.EngineAnalyze;
   readonly payload: EngineAnalyzeEnvelope;
+}
+
+export interface EngineAnalyzeIncrementalMessage<TTarget extends 'background' | 'offscreen'> {
+  readonly target: TTarget;
+  readonly type: typeof MessageTypes.EngineAnalyzeIncremental;
+  readonly payload: EngineAnalyzeIncrementalEnvelope;
 }
 
 export interface EngineInspectMessage<TTarget extends 'background' | 'offscreen'> {
@@ -98,6 +110,7 @@ export interface TabRestoreMutedFieldsMessage {
 
 export type BackgroundRoutedMessage =
   | EngineAnalyzeMessage<'background'>
+  | EngineAnalyzeIncrementalMessage<'background'>
   | EngineInspectMessage<'background'>
   | EngineLookupWordMessage<'background'>
   | EngineGetCatalogMessage<'background'>
@@ -107,6 +120,7 @@ export type BackgroundRoutedMessage =
 
 export type OffscreenWorkerMessage =
   | EngineAnalyzeMessage<'offscreen'>
+  | EngineAnalyzeIncrementalMessage<'offscreen'>
   | EngineInspectMessage<'offscreen'>
   | EngineLookupWordMessage<'offscreen'>
   | EngineGetCatalogMessage<'offscreen'>
@@ -131,6 +145,7 @@ export interface MessageResponse<T> {
 
 const BACKGROUND_TYPES = new Set<string>([
   MessageTypes.EngineAnalyze,
+  MessageTypes.EngineAnalyzeIncremental,
   MessageTypes.EngineInspect,
   MessageTypes.EngineLookupWord,
   MessageTypes.EngineGetCatalog,
@@ -141,6 +156,7 @@ const BACKGROUND_TYPES = new Set<string>([
 
 const OFFSCREEN_TYPES = new Set<string>([
   MessageTypes.EngineAnalyze,
+  MessageTypes.EngineAnalyzeIncremental,
   MessageTypes.EngineInspect,
   MessageTypes.EngineLookupWord,
   MessageTypes.EngineGetCatalog,

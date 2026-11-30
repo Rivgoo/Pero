@@ -24,6 +24,10 @@ public static partial class Engine
         _host.Analyze(requestJson);
 
     [JSExport]
+    public static string AnalyzeIncremental(string requestJson) =>
+        _host.AnalyzeIncremental(requestJson);
+
+    [JSExport]
     public static string Inspect(string requestJson) =>
         _host.Inspect(requestJson);
 

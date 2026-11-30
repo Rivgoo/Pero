@@ -98,6 +98,52 @@ public sealed record HostAnalyzeResponseDto(
     double? ProcessingTimeMs = null,
     HostErrorDto? Error = null);
 
+public sealed record HostIncrementalEditDto(
+    int Start,
+    int DeleteLength,
+    string InsertedText);
+
+public sealed record HostViewportHintDto(
+    int CaretOffset,
+    int VisibleStartOffset,
+    int VisibleEndOffset);
+
+public sealed record HostIncrementalAnalyzeRequestDto(
+    string RequestId,
+    string SessionKey,
+    long BaseVersion,
+    long TargetVersion,
+    string Mode,
+    string LanguageCode,
+    string? FullText = null,
+    HostIncrementalEditDto? Edit = null,
+    int? ExpectedRawLength = null,
+    uint? ExpectedFnv1a32 = null,
+    HostViewportHintDto? Viewport = null,
+    IReadOnlyList<string>? DisabledRules = null,
+    IReadOnlyList<string>? DisabledCategories = null,
+    IReadOnlyDictionary<string, string>? SeverityOverrides = null,
+    IReadOnlyList<string>? SessionIgnoredWords = null,
+    IReadOnlyDictionary<string, string>? LanguageOptions = null,
+    int? MaxSuggestionsPerDiagnostic = null,
+    double? TimeBudgetMs = null,
+    bool IncludeTelemetry = false);
+
+public sealed record HostIncrementalAnalyzeResponseDto(
+    string RequestId,
+    bool IsSuccess,
+    long AppliedVersion,
+    bool ResyncRequired,
+    bool IsComplete,
+    int ProcessedChunksCount,
+    int PendingChunksCount,
+    IReadOnlyList<HostDiagnosticDto> Diagnostics,
+    HostDocumentStatisticsDto? Statistics = null,
+    IReadOnlyList<HostWarningDto>? Warnings = null,
+    HostTelemetryDto? Telemetry = null,
+    double? ProcessingTimeMs = null,
+    HostErrorDto? Error = null);
+
 public sealed record HostInspectRequestDto(
     string RequestId,
     string Text,

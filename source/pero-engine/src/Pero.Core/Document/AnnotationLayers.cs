@@ -49,6 +49,15 @@ public interface ISessionVocabularyLayer : IAnnotationLayer
 }
 
 /// <summary>
+/// Optional sentence-scope mask permitting incremental runners to process only dirty sentences
+/// while retaining surrounding context sentences in the document AST.
+/// </summary>
+public interface ISentenceScopeMaskLayer : IAnnotationLayer
+{
+    bool ShouldAnalyzeSentence(int sentenceIndex);
+}
+
+/// <summary>
 /// Thread-safe per-document registry of typed <see cref="IAnnotationLayer"/> instances.
 /// </summary>
 public sealed class AnnotationStore
@@ -69,7 +78,7 @@ public sealed class AnnotationStore
     {
         lock (_syncRoot)
         {
-            if (_layers.TryGetValue(typeof(TLayer), out var raw) && raw is TLayer typed)
+            if (_layers.TryGetValue(typeof(TLayer), out IAnnotationLayer? raw) && raw is TLayer typed)
             {
                 layer = typed;
                 return true;
@@ -82,7 +91,7 @@ public sealed class AnnotationStore
 
     public TLayer GetRequiredLayer<TLayer>() where TLayer : class, IAnnotationLayer
     {
-        if (TryGetLayer<TLayer>(out var layer))
+        if (TryGetLayer<TLayer>(out TLayer? layer))
             return layer;
 
         throw new InvalidOperationException($"Annotation layer '{typeof(TLayer).Name}' has not been populated.");

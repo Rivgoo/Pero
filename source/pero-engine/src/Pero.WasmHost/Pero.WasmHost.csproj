@@ -8,6 +8,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <WasmStripILAfterAOT>true</WasmStripILAfterAOT>
+
+    <_MonoAOTCompilerMaxParallelTasks>0</_MonoAOTCompilerMaxParallelTasks>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Pero.Core\Pero.Core.csproj" />
     <ProjectReference Include="..\Pero.Engine\Pero.Engine.csproj" />

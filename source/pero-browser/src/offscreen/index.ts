@@ -1,3 +1,9 @@
+import {
+  sanitizePreferences,
+  sanitizeUserLexicon,
+  storageRepository
+} from '../core/services/StorageRepository';
+import { WasmLoader } from '../core/services/WasmLoader';
 import { StorageKeys } from '../shared/config/constants';
 import {
   isOffscreenMessage,
@@ -6,16 +12,11 @@ import {
   type MessageResponse,
   type OffscreenWorkerMessage
 } from '../shared/contracts/messages.contracts';
-import {
-  sanitizePreferences,
-  sanitizeUserLexicon,
-  storageRepository
-} from '../core/services/StorageRepository';
-import { WasmLoader } from '../core/services/WasmLoader';
 import { RequestScheduler } from './RequestScheduler';
 
 const wasmLoader = WasmLoader.getInstance();
 const scheduler = new RequestScheduler();
+let pendingLexiconSync: Promise<void> | null = null;
 
 wasmLoader.initialize().catch((error: unknown) => {
   console.error('Pero Offscreen: Pre-warm initialization failed:', error);
@@ -31,15 +32,22 @@ storageRepository.subscribe((changes) => {
   const lexiconChange = changes[StorageKeys.UserLexicon];
   if (lexiconChange?.newValue !== undefined) {
     const nextLexicon = sanitizeUserLexicon(lexiconChange.newValue);
-    wasmLoader
-      .initialize()
-      .then((initRes) => {
-        if (!initRes.isSuccess) return;
-        wasmLoader.syncUserLexiconRevision(nextLexicon.revision, nextLexicon.words);
-      })
-      .catch((error: unknown) => {
-        console.error('Pero Offscreen: Lexicon sync failed:', error);
-      });
+    if (wasmLoader.getStatus().state === 'ready') {
+      wasmLoader.syncUserLexiconRevision(nextLexicon.revision, nextLexicon.words);
+    } else {
+      pendingLexiconSync = wasmLoader
+        .initialize()
+        .then((initRes) => {
+          if (!initRes.isSuccess) return;
+          wasmLoader.syncUserLexiconRevision(nextLexicon.revision, nextLexicon.words);
+        })
+        .catch((error: unknown) => {
+          console.error('Pero Offscreen: Lexicon sync failed:', error);
+        })
+        .finally(() => {
+          pendingLexiconSync = null;
+        });
+    }
   }
 });
 
@@ -50,7 +58,10 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   }
 
   if (isOffscreenMessage(message)) {
-    if (message.type === MessageTypes.EngineAnalyze) {
+    if (
+      message.type === MessageTypes.EngineAnalyze ||
+      message.type === MessageTypes.EngineAnalyzeIncremental
+    ) {
       scheduler.register(message.payload.sessionKey, message.payload.sequence);
     }
     void handleOffscreenMessage(message, sendResponse);
@@ -79,6 +90,10 @@ async function handleOffscreenMessage(
       return;
     }
 
+    if (pendingLexiconSync) {
+      await pendingLexiconSync;
+    }
+
     switch (message.type) {
       case MessageTypes.EngineAnalyze: {
         if (scheduler.isSuperseded(message.payload.sessionKey, message.payload.sequence)) {
@@ -94,6 +109,28 @@ async function handleOffscreenMessage(
           return;
         }
         sendResponse({ success: true, data: wasmLoader.analyze(message.payload) });
+        break;
+      }
+
+      case MessageTypes.EngineAnalyzeIncremental: {
+        if (scheduler.isSuperseded(message.payload.sessionKey, message.payload.sequence)) {
+          sendResponse({
+            success: true,
+            data: {
+              requestId: message.payload.requestId,
+              isSuccess: true,
+              appliedVersion: 0,
+              resyncRequired: false,
+              isComplete: false,
+              processedChunksCount: 0,
+              pendingChunksCount: 0,
+              diagnostics: [],
+              superseded: true
+            }
+          });
+          return;
+        }
+        sendResponse({ success: true, data: wasmLoader.analyzeIncremental(message.payload) });
         break;
       }
 

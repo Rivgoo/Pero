@@ -10,6 +10,7 @@ using Pero.Core.Morphology;
 using Pero.Core.Observability;
 using Pero.Core.Text;
 using Pero.Engine.Data.Lexicon;
+using Pero.Engine.Incremental;
 using Pero.Engine.Observability;
 using Pero.Engine.Pipeline;
 
@@ -32,6 +33,7 @@ public sealed class LanguageRuntime<TTag> : ILanguageRuntime where TTag : Morpho
 {
     private readonly CompiledPipeline _pipeline;
     private readonly CompositeLexicon<TTag> _lexicon;
+    private readonly IncrementalSessionStore _incrementalSessions;
     private readonly Func<string, string> _wordNormalizer;
     private readonly Action? _disposeAction;
     private int _disposed;
@@ -48,6 +50,7 @@ public sealed class LanguageRuntime<TTag> : ILanguageRuntime where TTag : Morpho
         RuleCatalog = options.RuleCatalog;
         _pipeline = options.Pipeline;
         _lexicon = options.Lexicon;
+        _incrementalSessions = new IncrementalSessionStore(_pipeline, RuleCatalog);
         InitializationWarnings = options.InitializationWarnings ?? [];
         _wordNormalizer = options.WordNormalizer ?? DefaultWordNormalizer;
         _disposeAction = options.DisposeAction;
@@ -94,6 +97,46 @@ public sealed class LanguageRuntime<TTag> : ILanguageRuntime where TTag : Morpho
 
         AnalysisReport report = BuildAnalysisReport(context, command.CollectTelemetry ? telemetry.CreateSnapshot() : null);
         return Result<AnalysisReport>.Ok(report);
+    }
+
+    public Result<IncrementalAnalysisReport> ExecuteIncrementalAnalysis(
+        IncrementalAnalysisCommand command,
+        IUserLexicon? userLexicon,
+        IPeroLogger logger,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        if (Volatile.Read(ref _disposed) != 0)
+            return EngineErrors.LanguageNotInitialized(Metadata.Code.Value);
+
+        IncrementalDocumentSession? session = command.Mode == IncrementalSyncMode.Full
+            ? _incrementalSessions.GetOrCreate(command.SessionKey)
+            : _incrementalSessions.TryGet(command.SessionKey);
+
+        if (session is null)
+        {
+            return Result<IncrementalAnalysisReport>.Ok(new IncrementalAnalysisReport(
+                appliedVersion: 0,
+                resyncRequired: true,
+                isComplete: false,
+                processedChunksCount: 0,
+                pendingChunksCount: 0,
+                [],
+                new DocumentStatistics(0, 0, 0, 0, 0, 0),
+                []));
+        }
+
+        try
+        {
+            IncrementalAnalysisReport report = session.Execute(command, userLexicon, logger, cancellationToken);
+            return Result<IncrementalAnalysisReport>.Ok(report);
+        }
+        catch (OperationCanceledException)
+        {
+            return EngineErrors.AnalysisCancelled();
+        }
     }
 
     public Result<InspectionReport> ExecuteInspection(
@@ -197,6 +240,7 @@ public sealed class LanguageRuntime<TTag> : ILanguageRuntime where TTag : Morpho
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
+        _incrementalSessions.Clear();
         _lexicon.ClearCaches();
         _disposeAction?.Invoke();
     }

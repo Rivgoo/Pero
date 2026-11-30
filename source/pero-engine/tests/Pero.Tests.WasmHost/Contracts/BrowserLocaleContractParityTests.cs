@@ -35,11 +35,10 @@ public sealed class BrowserLocaleContractParityTests
         string[] engineRuleIds = UkrainianRuleCatalog.AllRules.Select(static r => r.Id.Value).ToArray();
         jsonRuleKeys.Should().BeEquivalentTo(engineRuleIds);
 
-        // 2. Categories parity (every DiagnosticCategory except None)
+        // 2. Categories parity (all DiagnosticCategory enum values)
         JsonElement categoriesObj = root.GetProperty("categories");
         string[] jsonCategories = categoriesObj.EnumerateObject().Select(static p => p.Name).ToArray();
         string[] expectedCategories = Enum.GetValues<DiagnosticCategory>()
-            .Where(static c => c != DiagnosticCategory.None)
             .Select(static c => c.ToString())
             .ToArray();
 

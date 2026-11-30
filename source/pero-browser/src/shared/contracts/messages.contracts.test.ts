@@ -11,6 +11,7 @@ describe('Target-routed MV3 message contracts', () => {
   it('recognizes all background-targeted messages and rejects offscreen/content targets', () => {
     const bgTypes = [
       MessageTypes.EngineAnalyze,
+      MessageTypes.EngineAnalyzeIncremental,
       MessageTypes.EngineInspect,
       MessageTypes.EngineLookupWord,
       MessageTypes.EngineGetCatalog,
@@ -29,6 +30,7 @@ describe('Target-routed MV3 message contracts', () => {
   it('recognizes all offscreen worker messages and keeps Ping separated', () => {
     const offscreenTypes = [
       MessageTypes.EngineAnalyze,
+      MessageTypes.EngineAnalyzeIncremental,
       MessageTypes.EngineInspect,
       MessageTypes.EngineLookupWord,
       MessageTypes.EngineGetCatalog,

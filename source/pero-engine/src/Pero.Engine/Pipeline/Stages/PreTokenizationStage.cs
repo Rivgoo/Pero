@@ -12,6 +12,8 @@ public sealed class PreTokenizationStage : IPipelineStage
         _preTokenizer = preTokenizer;
     }
 
+    internal IPreTokenizer PreTokenizer => _preTokenizer;
+
     public string Name => "PreTokenization";
 
     public void Execute(IPipelineContext context)

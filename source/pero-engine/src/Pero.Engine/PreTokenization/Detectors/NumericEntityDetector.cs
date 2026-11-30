@@ -7,6 +7,7 @@ namespace Pero.Engine.PreTokenization.Detectors;
 
 public static partial class NumericEntityDetector
 {
+    private static readonly SearchValues<char> _digits = SearchValues.Create("0123456789");
     private static readonly SearchValues<char> _coordTriggers = SearchValues.Create(",");
     private static readonly SearchValues<char> _phoneTriggers = SearchValues.Create("+-() ");
     private static readonly SearchValues<char> _dateTriggers = SearchValues.Create(".-/");
@@ -19,24 +20,137 @@ public static partial class NumericEntityDetector
 
     public static IEnumerable<ITextFragmentDetector> CreateDefaultDetectors()
     {
-        yield return new BoundaryCheckedRegexDetector(65, EntityKind.Coordinates, CoordinatesPattern(), _coordTriggers);
-        yield return new BoundaryCheckedRegexDetector(60, EntityKind.PhoneNumber, PhonePattern(), _phoneTriggers);
-        yield return new RegexFragmentDetector(55, EntityKind.Date, DatePattern(), _dateTriggers);
-        yield return new RegexFragmentDetector(52, EntityKind.Time, TimePattern(), _timeTriggers);
-        yield return new RegexFragmentDetector(50, EntityKind.Currency, CurrencyPattern(), _currencyTriggers);
-        yield return new RegexFragmentDetector(45, EntityKind.Dimensions, DimensionsPattern(), _dimensionTriggers);
-        yield return new RegexFragmentDetector(40, EntityKind.HexColor, HexColorPattern(), _hexTriggers);
-        yield return new RegexFragmentDetector(35, EntityKind.VersionNumber, VersionPattern(), _versionTriggers);
-        yield return new BoundaryCheckedRegexDetector(30, EntityKind.Mention, MentionPattern(), _mentionTriggers);
+        yield return new BoundaryCheckedRegexDetector(65, EntityKind.Coordinates, CoordinatesPattern(), _coordTriggers, HasCoordinatesSignal);
+        yield return new BoundaryCheckedRegexDetector(60, EntityKind.PhoneNumber, PhonePattern(), _phoneTriggers, HasPhoneSignal);
+        yield return new SignalRegexFragmentDetector(55, EntityKind.Date, DatePattern(), _dateTriggers, HasDateSignal);
+        yield return new SignalRegexFragmentDetector(52, EntityKind.Time, TimePattern(), _timeTriggers, HasTimeSignal);
+        yield return new SignalRegexFragmentDetector(50, EntityKind.Currency, CurrencyPattern(), _currencyTriggers, HasDigitSignal);
+        yield return new SignalRegexFragmentDetector(45, EntityKind.Dimensions, DimensionsPattern(), _dimensionTriggers, HasDigitSignal);
+        yield return new SignalRegexFragmentDetector(40, EntityKind.HexColor, HexColorPattern(), _hexTriggers, HasHexSignal);
+        yield return new SignalRegexFragmentDetector(35, EntityKind.VersionNumber, VersionPattern(), _versionTriggers, HasVersionSignal);
+        yield return new BoundaryCheckedRegexDetector(30, EntityKind.Mention, MentionPattern(), _mentionTriggers, HasMentionSignal);
+    }
+
+    private static bool HasDigitSignal(ReadOnlySpan<char> text) => text.ContainsAny(_digits);
+
+    private static bool HasCoordinatesSignal(ReadOnlySpan<char> text)
+    {
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] != ',')
+                continue;
+
+            int left = i - 1;
+            while (left >= 0 && text[left] is ' ' or '\t')
+                left--;
+
+            if (left >= 0 && char.IsAsciiDigit(text[left]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasPhoneSignal(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 9)
+            return false;
+
+        int digitCount = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsAsciiDigit(text[i]) && ++digitCount >= 7)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasDateSignal(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 6)
+            return false;
+
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] is '.' or '-' or '/' && char.IsAsciiDigit(text[i - 1]) && char.IsAsciiDigit(text[i + 1]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasTimeSignal(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 4)
+            return false;
+
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] == ':' && char.IsAsciiDigit(text[i - 1]) && char.IsAsciiDigit(text[i + 1]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasVersionSignal(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 5)
+            return false;
+
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] == '.' && char.IsAsciiDigit(text[i - 1]) && char.IsAsciiDigit(text[i + 1]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasHexSignal(ReadOnlySpan<char> text)
+    {
+        for (int i = 0; i < text.Length - 3; i++)
+        {
+            if (text[i] == '#' && char.IsAsciiHexDigit(text[i + 1]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasMentionSignal(ReadOnlySpan<char> text)
+    {
+        for (int i = 0; i < text.Length - 1; i++)
+        {
+            if (text[i] is '@' or '#' && (char.IsAsciiLetterOrDigit(text[i + 1]) || text[i + 1] == '_'))
+                return true;
+        }
+
+        return false;
+    }
+
+    private sealed class SignalRegexFragmentDetector(
+        int priority,
+        EntityKind entityKind,
+        Regex regex,
+        SearchValues<char> triggerChars,
+        Func<ReadOnlySpan<char>, bool> signalPredicate)
+        : RegexFragmentDetector(priority, entityKind, regex, triggerChars)
+    {
+        protected override bool HasPatternSignal(ReadOnlySpan<char> text) => signalPredicate(text);
     }
 
     private sealed class BoundaryCheckedRegexDetector(
         int priority,
         EntityKind entityKind,
         Regex regex,
-        SearchValues<char>? triggerChars)
+        SearchValues<char>? triggerChars,
+        Func<ReadOnlySpan<char>, bool> signalPredicate)
         : RegexFragmentDetector(priority, entityKind, regex, triggerChars)
     {
+        protected override bool HasPatternSignal(ReadOnlySpan<char> text) => signalPredicate(text);
+
         protected override bool ShouldAcceptMatch(ReadOnlySpan<char> text, int index, int length) =>
             index == 0 || !char.IsLetterOrDigit(text[index - 1]);
     }

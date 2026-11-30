@@ -14,10 +14,65 @@ public static partial class NetworkIdentifierDetector
 
     public static IEnumerable<ITextFragmentDetector> CreateDefaultDetectors()
     {
-        yield return new RegexFragmentDetector(80, EntityKind.CryptoWallet, CryptoWalletPattern(), _cryptoTriggers);
-        yield return new RegexFragmentDetector(78, EntityKind.Guid, GuidPattern(), _guidTriggers);
-        yield return new RegexFragmentDetector(76, EntityKind.MacAddress, MacPattern(), _macTriggers);
-        yield return new RegexFragmentDetector(74, EntityKind.IpAddress, IpPattern(), _ipTriggers);
+        yield return new SignalRegexFragmentDetector(80, EntityKind.CryptoWallet, CryptoWalletPattern(), _cryptoTriggers, HasCryptoSignal);
+        yield return new SignalRegexFragmentDetector(78, EntityKind.Guid, GuidPattern(), _guidTriggers, HasGuidSignal);
+        yield return new SignalRegexFragmentDetector(76, EntityKind.MacAddress, MacPattern(), _macTriggers, HasMacSignal);
+        yield return new SignalRegexFragmentDetector(74, EntityKind.IpAddress, IpPattern(), _ipTriggers, HasIpSignal);
+    }
+
+    private static bool HasCryptoSignal(ReadOnlySpan<char> text) => text.Length >= 26;
+
+    private static bool HasGuidSignal(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 36)
+            return false;
+
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] == '-' && char.IsAsciiHexDigit(text[i - 1]) && char.IsAsciiHexDigit(text[i + 1]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasMacSignal(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 17)
+            return false;
+
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] is ':' or '-' && char.IsAsciiHexDigit(text[i - 1]) && char.IsAsciiHexDigit(text[i + 1]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasIpSignal(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 7)
+            return false;
+
+        for (int i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] == '.' && char.IsAsciiDigit(text[i - 1]) && char.IsAsciiDigit(text[i + 1]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private sealed class SignalRegexFragmentDetector(
+        int priority,
+        EntityKind entityKind,
+        Regex regex,
+        SearchValues<char> triggerChars,
+        Func<ReadOnlySpan<char>, bool> signalPredicate)
+        : RegexFragmentDetector(priority, entityKind, regex, triggerChars)
+    {
+        protected override bool HasPatternSignal(ReadOnlySpan<char> text) => signalPredicate(text);
     }
 
     [GeneratedRegex(

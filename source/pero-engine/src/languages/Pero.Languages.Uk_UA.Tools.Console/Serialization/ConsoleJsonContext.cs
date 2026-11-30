@@ -20,4 +20,6 @@ internal sealed partial class ConsoleJsonContext : JsonSerializerContext
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         TypeInfoResolver = Default
     };
+
+    public static ConsoleJsonContext RelaxedContext { get; } = new(RelaxedOptions);
 }

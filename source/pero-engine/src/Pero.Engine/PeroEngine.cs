@@ -13,7 +13,8 @@ namespace Pero.Engine;
 
 /// <summary>
 /// Host-agnostic implementation of <see cref="IPeroEngine"/> coordinating language lifecycle,
-/// thread-safe pipeline execution, inspection diagnostics, morphological lookups, and user exceptions.
+/// thread-safe pipeline execution, incremental document sessions, inspection diagnostics,
+/// morphological lookups, and user exceptions.
 /// </summary>
 public sealed class PeroEngine : IPeroEngine
 {
@@ -150,7 +151,6 @@ public sealed class PeroEngine : IPeroEngine
             }
             catch (ObjectDisposedException)
             {
-                // Engine was disposed concurrently while initialization was winding down.
             }
         }
     }
@@ -173,6 +173,23 @@ public sealed class PeroEngine : IPeroEngine
 
         IUserLexicon? userLexicon = _registry.GetUserLexicon(command.Language);
         return runtimeResult.Value.ExecuteAnalysis(command, userLexicon, _logger, cancellationToken);
+    }
+
+    public Result<IncrementalAnalysisReport> AnalyzeIncremental(
+        IncrementalAnalysisCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (Volatile.Read(ref _disposed) != 0)
+            return EngineErrors.EngineDisposed();
+
+        Result<ILanguageRuntime> runtimeResult = _registry.GetInitializedRuntime(command.Language);
+        if (runtimeResult.IsFailure)
+            return runtimeResult.ToFailure<IncrementalAnalysisReport>();
+
+        IUserLexicon? userLexicon = _registry.GetUserLexicon(command.Language);
+        return runtimeResult.Value.ExecuteIncrementalAnalysis(command, userLexicon, _logger, cancellationToken);
     }
 
     public Result<InspectionReport> Inspect(

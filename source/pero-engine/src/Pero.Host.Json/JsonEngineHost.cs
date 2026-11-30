@@ -9,6 +9,7 @@ using Pero.Core.Languages;
 using Pero.Core.Morphology;
 using Pero.Core.Resources;
 using Pero.Engine;
+using Pero.Engine.Data.Caching;
 using Pero.Engine.Data.Lexicon;
 using Pero.Host.Json.Contracts;
 using Pero.Host.Json.Logging;
@@ -18,15 +19,17 @@ namespace Pero.Host.Json;
 
 /// <summary>
 /// Platform-agnostic, AOT/trimming-safe JSON Anti-Corruption Layer orchestrating <see cref="IPeroEngine"/>.
-/// Shared by <c>Pero.WasmHost</c> and directly testable in desktop xUnit suites without WASM RID coupling.
+/// Supports full analysis, incremental delta/progressive analysis, inspection, lookup, and profile caching.
 /// </summary>
 public sealed class JsonEngineHost : IDisposable
 {
     private const string FallbackEngineVersion = "2.0.0";
+    private const double DefaultIncrementalBudgetMs = 35.0;
 
     private readonly HostConsoleLogger _logger = new();
     private readonly Lock _syncRoot = new();
     private readonly Dictionary<LanguageCode, InMemoryUserLexicon> _userLexicons = [];
+    private readonly BoundedLookupCache<ulong, CachedProfileEntry> _profileCache = new(16);
     private readonly Func<ILanguagePack> _languagePackFactory;
     private readonly Func<IResourceProvider> _resourceProviderFactory;
     private readonly LanguageCode _defaultLanguage;
@@ -104,7 +107,7 @@ public sealed class JsonEngineHost : IDisposable
         if (langResult.IsFailure)
             return SerializeAnalyzeError(requestId, langResult.Error);
 
-        Result<AnalysisProfile> profileResult = HostMapper.BuildAnalysisProfile(
+        Result<AnalysisProfile> profileResult = GetOrBuildCachedProfile(
             request.DisabledRules,
             request.DisabledCategories,
             request.SeverityOverrides,
@@ -135,6 +138,124 @@ public sealed class JsonEngineHost : IDisposable
         return JsonSerializer.Serialize(response, HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
     }
 
+    public string AnalyzeIncremental(string requestJson)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        string requestId = TryExtractRequestId(requestJson);
+
+        if (!TryDeserialize(
+                requestJson,
+                HostJsonContext.RelaxedContext.HostIncrementalAnalyzeRequestDto,
+                out HostIncrementalAnalyzeRequestDto? request,
+                out Error? parseError) ||
+            request is null)
+        {
+            return SerializeIncrementalError(requestId, parseError!);
+        }
+
+        requestId = ResolveRequestId(request.RequestId, requestId);
+
+        if (string.IsNullOrWhiteSpace(request.SessionKey))
+        {
+            return SerializeIncrementalError(
+                requestId,
+                Error.Validation("Incremental.EmptySessionKey", "SessionKey is required for incremental analysis."));
+        }
+
+        Result<IncrementalSyncMode> modeResult = HostMapper.ParseIncrementalSyncMode(request.Mode);
+        if (modeResult.IsFailure)
+            return SerializeIncrementalError(requestId, modeResult.Error);
+
+        IncrementalSyncMode syncMode = modeResult.Value;
+
+        if (!TryAcquireReadyEngine(request.LanguageCode, out PeroEngine? engine, out Error? stateError) || engine is null)
+            return SerializeIncrementalError(requestId, stateError!);
+
+        Result<LanguageCode> langResult = LanguageCode.Parse(request.LanguageCode);
+        if (langResult.IsFailure)
+            return SerializeIncrementalError(requestId, langResult.Error);
+
+        Result<AnalysisProfile> profileResult = GetOrBuildCachedProfile(
+            request.DisabledRules,
+            request.DisabledCategories,
+            request.SeverityOverrides,
+            request.SessionIgnoredWords,
+            request.LanguageOptions,
+            request.MaxSuggestionsPerDiagnostic);
+
+        if (profileResult.IsFailure)
+            return SerializeIncrementalError(requestId, profileResult.Error);
+
+        if (syncMode == IncrementalSyncMode.Full && request.FullText is null)
+        {
+            return SerializeIncrementalError(
+                requestId,
+                Error.Validation("Incremental.MissingFullText", "Full mode requires a non-null fullText payload."));
+        }
+
+        if (syncMode == IncrementalSyncMode.Delta && request.Edit is null)
+        {
+            return SerializeIncrementalError(
+                requestId,
+                Error.Validation("Incremental.MissingEdit", "Delta mode requires an edit payload."));
+        }
+
+        if (syncMode == IncrementalSyncMode.Delta &&
+            (request.Edit!.Start < 0 || request.Edit.DeleteLength < 0 || request.Edit.InsertedText is null))
+        {
+            return SerializeIncrementalError(
+                requestId,
+                Error.Validation("Incremental.InvalidEdit", "Delta edit start and deleteLength must be non-negative."));
+        }
+
+        double budgetMs = request.TimeBudgetMs ?? DefaultIncrementalBudgetMs;
+        if (double.IsNaN(budgetMs) || budgetMs <= 0d)
+        {
+            return SerializeIncrementalError(
+                requestId,
+                Error.Validation("Incremental.InvalidBudget", "TimeBudgetMs must be strictly positive."));
+        }
+
+        IncrementalEdit? edit = request.Edit is not null
+            ? new IncrementalEdit(request.Edit.Start, request.Edit.DeleteLength, request.Edit.InsertedText ?? string.Empty)
+            : null;
+
+        ViewportHint? viewport = request.Viewport is not null
+            ? new ViewportHint(
+                Math.Max(0, request.Viewport.CaretOffset),
+                Math.Max(0, request.Viewport.VisibleStartOffset),
+                Math.Max(Math.Max(0, request.Viewport.VisibleStartOffset), request.Viewport.VisibleEndOffset))
+            : null;
+
+        var command = new IncrementalAnalysisCommand(
+            request.SessionKey,
+            request.BaseVersion,
+            request.TargetVersion,
+            syncMode,
+            langResult.Value,
+            fullText: request.FullText,
+            edit: edit,
+            expectedRawLength: request.ExpectedRawLength,
+            expectedFnv1a32: request.ExpectedFnv1a32,
+            viewport: viewport,
+            profile: profileResult.Value,
+            timeBudgetMs: budgetMs,
+            collectTelemetry: request.IncludeTelemetry);
+
+        Result<IncrementalAnalysisReport> reportResult = engine.AnalyzeIncremental(command);
+        stopwatch.Stop();
+
+        if (reportResult.IsFailure)
+            return SerializeIncrementalError(requestId, reportResult.Error, stopwatch.Elapsed.TotalMilliseconds);
+
+        HostIncrementalAnalyzeResponseDto response = HostMapper.MapIncrementalReport(
+            requestId,
+            reportResult.Value,
+            stopwatch.Elapsed.TotalMilliseconds);
+
+        return JsonSerializer.Serialize(response, HostJsonContext.RelaxedContext.HostIncrementalAnalyzeResponseDto);
+    }
+
     public string Inspect(string requestJson)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -155,7 +276,7 @@ public sealed class JsonEngineHost : IDisposable
         if (langResult.IsFailure)
             return SerializeInspectError(requestId, langResult.Error);
 
-        Result<AnalysisProfile> profileResult = HostMapper.BuildAnalysisProfile(
+        Result<AnalysisProfile> profileResult = GetOrBuildCachedProfile(
             request.DisabledRules,
             request.DisabledCategories,
             request.SeverityOverrides,
@@ -373,9 +494,106 @@ public sealed class JsonEngineHost : IDisposable
             _engine = null;
             _initializationTask = null;
             _userLexicons.Clear();
+            _profileCache.Clear();
         }
 
         engineToDispose?.Dispose();
+    }
+
+    private Result<AnalysisProfile> GetOrBuildCachedProfile(
+        IReadOnlyList<string>? disabledRules,
+        IReadOnlyList<string>? disabledCategories,
+        IReadOnlyDictionary<string, string>? severityOverrides,
+        IReadOnlyList<string>? sessionIgnoredWords,
+        IReadOnlyDictionary<string, string>? languageOptions,
+        int? maxSuggestions)
+    {
+        if (disabledRules is not { Count: > 0 } &&
+            disabledCategories is not { Count: > 0 } &&
+            severityOverrides is not { Count: > 0 } &&
+            sessionIgnoredWords is not { Count: > 0 } &&
+            languageOptions is not { Count: > 0 } &&
+            (!maxSuggestions.HasValue || maxSuggestions.Value == 5))
+        {
+            return Result<AnalysisProfile>.Ok(AnalysisProfile.Default);
+        }
+
+        ulong key = ComputeRawProfileKey(
+            disabledRules,
+            disabledCategories,
+            severityOverrides,
+            sessionIgnoredWords,
+            languageOptions,
+            maxSuggestions);
+
+        if (_profileCache.TryGetValue(key, out CachedProfileEntry? cached) &&
+            cached.Matches(disabledRules, disabledCategories, severityOverrides, sessionIgnoredWords, languageOptions, maxSuggestions))
+        {
+            return Result<AnalysisProfile>.Ok(cached.Profile);
+        }
+
+        Result<AnalysisProfile> built = HostMapper.BuildAnalysisProfile(
+            disabledRules,
+            disabledCategories,
+            severityOverrides,
+            sessionIgnoredWords,
+            languageOptions,
+            maxSuggestions);
+
+        if (built.IsSuccess)
+        {
+            _profileCache.Set(key, new CachedProfileEntry(
+                disabledRules is not null ? [.. disabledRules] : null,
+                disabledCategories is not null ? [.. disabledCategories] : null,
+                severityOverrides is not null ? new Dictionary<string, string>(severityOverrides, StringComparer.Ordinal) : null,
+                sessionIgnoredWords is not null ? [.. sessionIgnoredWords] : null,
+                languageOptions is not null ? new Dictionary<string, string>(languageOptions, StringComparer.Ordinal) : null,
+                maxSuggestions,
+                built.Value));
+        }
+
+        return built;
+    }
+
+    private static ulong ComputeRawProfileKey(
+        IReadOnlyList<string>? disabledRules,
+        IReadOnlyList<string>? disabledCategories,
+        IReadOnlyDictionary<string, string>? severityOverrides,
+        IReadOnlyList<string>? sessionIgnoredWords,
+        IReadOnlyDictionary<string, string>? languageOptions,
+        int? maxSuggestions)
+    {
+        var hash = new HashCode();
+        hash.Add(maxSuggestions ?? 5);
+        AddListHash(ref hash, disabledRules);
+        AddListHash(ref hash, disabledCategories);
+        AddDictHash(ref hash, severityOverrides);
+        AddListHash(ref hash, sessionIgnoredWords);
+        AddDictHash(ref hash, languageOptions);
+        return unchecked((ulong)(uint)hash.ToHashCode());
+    }
+
+    private static void AddListHash(ref HashCode hash, IReadOnlyList<string>? list)
+    {
+        hash.Add(list?.Count ?? 0);
+        if (list is null)
+            return;
+
+        for (int i = 0; i < list.Count; i++)
+            hash.Add(list[i], StringComparer.Ordinal);
+    }
+
+    private static void AddDictHash(ref HashCode hash, IReadOnlyDictionary<string, string>? dict)
+    {
+        hash.Add(dict?.Count ?? 0);
+        if (dict is null)
+            return;
+
+        int xor = 0;
+        foreach ((string k, string v) in dict)
+            xor ^= HashCode.Combine(StringComparer.Ordinal.GetHashCode(k), StringComparer.Ordinal.GetHashCode(v));
+
+        hash.Add(xor);
     }
 
     private async Task<string> ExecuteInitializeAsync(string? optionsJson)
@@ -611,6 +829,23 @@ public sealed class JsonEngineHost : IDisposable
         return JsonSerializer.Serialize(dto, HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
     }
 
+    private static string SerializeIncrementalError(string requestId, Error error, double? elapsedMs = null)
+    {
+        var dto = new HostIncrementalAnalyzeResponseDto(
+            requestId,
+            IsSuccess: false,
+            AppliedVersion: 0,
+            ResyncRequired: false,
+            IsComplete: false,
+            ProcessedChunksCount: 0,
+            PendingChunksCount: 0,
+            Diagnostics: [],
+            ProcessingTimeMs: elapsedMs,
+            Error: HostMapper.MapError(error));
+
+        return JsonSerializer.Serialize(dto, HostJsonContext.RelaxedContext.HostIncrementalAnalyzeResponseDto);
+    }
+
     private static string SerializeInspectError(string requestId, Error error, double? elapsedMs = null)
     {
         var dto = new HostInspectResponseDto(
@@ -656,5 +891,65 @@ public sealed class JsonEngineHost : IDisposable
             HostMapper.MapError(error));
 
         return JsonSerializer.Serialize(dto, HostJsonContext.RelaxedContext.HostUserLexiconResponseDto);
+    }
+
+    private sealed class CachedProfileEntry(
+        string[]? disabledRules,
+        string[]? disabledCategories,
+        Dictionary<string, string>? severityOverrides,
+        string[]? sessionIgnoredWords,
+        Dictionary<string, string>? languageOptions,
+        int? maxSuggestions,
+        AnalysisProfile profile)
+    {
+        public AnalysisProfile Profile { get; } = profile;
+
+        public bool Matches(
+            IReadOnlyList<string>? rules,
+            IReadOnlyList<string>? categories,
+            IReadOnlyDictionary<string, string>? severities,
+            IReadOnlyList<string>? ignored,
+            IReadOnlyDictionary<string, string>? langOpts,
+            int? maxSugg) =>
+            maxSuggestions == maxSugg &&
+            ListsEqual(disabledRules, rules) &&
+            ListsEqual(disabledCategories, categories) &&
+            ListsEqual(sessionIgnoredWords, ignored) &&
+            DictsEqual(severityOverrides, severities) &&
+            DictsEqual(languageOptions, langOpts);
+
+        private static bool ListsEqual(string[]? left, IReadOnlyList<string>? right)
+        {
+            if (left is null || left.Length == 0)
+                return right is null || right.Count == 0;
+
+            if (right is null || left.Length != right.Count)
+                return false;
+
+            for (int i = 0; i < left.Length; i++)
+            {
+                if (!string.Equals(left[i], right[i], StringComparison.Ordinal))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool DictsEqual(Dictionary<string, string>? left, IReadOnlyDictionary<string, string>? right)
+        {
+            if (left is null || left.Count == 0)
+                return right is null || right.Count == 0;
+
+            if (right is null || left.Count != right.Count)
+                return false;
+
+            foreach ((string key, string value) in left)
+            {
+                if (!right.TryGetValue(key, out string? otherVal) || !string.Equals(value, otherVal, StringComparison.Ordinal))
+                    return false;
+            }
+
+            return true;
+        }
     }
 }

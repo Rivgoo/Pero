@@ -21,6 +21,8 @@ export type UserLexiconOperation = 'ReplaceAll' | 'Add' | 'Remove' | 'Clear';
 
 export type EngineLifecycleState = 'sleeping' | 'cold' | 'initializing' | 'ready' | 'error';
 
+export type IncrementalSyncMode = 'Full' | 'Delta' | 'Continue' | 'Recheck';
+
 export interface EngineError {
   readonly code: string;
   readonly description: string;
@@ -154,6 +156,51 @@ export interface AnalyzeRequest extends AnalysisProfileOverrides {
 export interface AnalyzeResponse {
   readonly requestId: string;
   readonly isSuccess: boolean;
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
+  readonly statistics?: DocumentStatistics;
+  readonly warnings?: ReadonlyArray<EngineWarning>;
+  readonly telemetry?: TelemetrySnapshot;
+  readonly processingTimeMs?: number;
+  readonly superseded?: boolean;
+  readonly error?: EngineError;
+}
+
+export interface IncrementalEdit {
+  readonly start: number;
+  readonly deleteLength: number;
+  readonly insertedText: string;
+}
+
+export interface ViewportHint {
+  readonly caretOffset: number;
+  readonly visibleStartOffset: number;
+  readonly visibleEndOffset: number;
+}
+
+export interface IncrementalAnalyzeRequest extends AnalysisProfileOverrides {
+  readonly requestId: string;
+  readonly sessionKey: string;
+  readonly baseVersion: number;
+  readonly targetVersion: number;
+  readonly mode: IncrementalSyncMode;
+  readonly languageCode: string;
+  readonly fullText?: string;
+  readonly edit?: IncrementalEdit;
+  readonly expectedRawLength?: number;
+  readonly expectedFnv1a32?: number;
+  readonly viewport?: ViewportHint;
+  readonly timeBudgetMs?: number;
+  readonly includeTelemetry?: boolean;
+}
+
+export interface IncrementalAnalyzeResponse {
+  readonly requestId: string;
+  readonly isSuccess: boolean;
+  readonly appliedVersion: number;
+  readonly resyncRequired: boolean;
+  readonly isComplete: boolean;
+  readonly processedChunksCount: number;
+  readonly pendingChunksCount: number;
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   readonly statistics?: DocumentStatistics;
   readonly warnings?: ReadonlyArray<EngineWarning>;

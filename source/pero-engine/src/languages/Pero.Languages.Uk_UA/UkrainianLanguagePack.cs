@@ -213,7 +213,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         if (pipelineResult.IsFailure)
             return pipelineResult.ToFailure<ILanguageRuntime>();
 
-        var capabilities = Capabilities;
+        LanguageCapabilities capabilities = Capabilities;
         if (assets.NgramModel.IsEmpty)
             capabilities &= ~LanguageCapabilities.NgramContextRanking;
 
@@ -233,7 +233,11 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             compositeLexicon,
             warnings,
             static word => NormalizeLookupWord(word),
-            () => fuzzyMatcher.ClearCache());
+            () =>
+            {
+                fuzzyMatcher.ClearCache();
+                spellChecker.ClearCache();
+            });
 
         return Result<ILanguageRuntime>.Ok(new LanguageRuntime<UkMorphologyTag>(runtimeOptions));
     }
@@ -254,6 +258,12 @@ public sealed class UkrainianLanguagePack : ILanguagePack
 
             if (baseLexicon.Contains(normalized))
                 return true;
+        }
+
+        if (segmentation.CompoundTokens is FrozenSet<string> frozenCompounds &&
+            frozenCompounds.TryGetAlternateLookup<ReadOnlySpan<char>>(out FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup))
+        {
+            return lookup.Contains(candidate);
         }
 
         return segmentation.CompoundTokens.Contains(candidate.ToString());
@@ -277,6 +287,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             return lexiconResult.ToFailure<LoadedAssets>();
 
         NgramLanguageModel ngramModel = await LoadNgramWithFallbackAsync(
+            Code,
             provider,
             logger,
             warnings,
@@ -369,7 +380,8 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         return await FstMorphologicalLexicon.LoadAsync(stream, decoder, Code, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<NgramLanguageModel> LoadNgramWithFallbackAsync(
+    private static async Task<NgramLanguageModel> LoadNgramWithFallbackAsync(
+        LanguageCode language,
         IResourceProvider provider,
         IPeroLogger logger,
         List<EngineWarning> warnings,
@@ -384,12 +396,12 @@ public sealed class UkrainianLanguagePack : ILanguagePack
                 string msg = $"Optional N-gram resource '{NgramAsset}' was not found; falling back to unigram ranking.";
                 logger.Log(PeroLogLevel.Warning, nameof(UkrainianLanguagePack), missingCode, msg);
                 warnings.Add(new EngineWarning(missingCode, msg, nameof(UkrainianLanguagePack)));
-                return NgramLanguageModel.Empty(Code);
+                return NgramLanguageModel.Empty(language);
             }
 
             Result<NgramLanguageModel> loadResult = await NgramLanguageModel.LoadAsync(
                 stream,
-                Code,
+                language,
                 cancellationToken).ConfigureAwait(false);
 
             if (loadResult.IsSuccess)
@@ -399,7 +411,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             string failureMsg = $"N-gram model '{NgramAsset}' failed to load ({loadResult.Error.Code}: {loadResult.Error.Description}); falling back to unigram ranking.";
             logger.Log(PeroLogLevel.Warning, nameof(UkrainianLanguagePack), loadFailedCode, failureMsg);
             warnings.Add(new EngineWarning(loadFailedCode, failureMsg, nameof(UkrainianLanguagePack)));
-            return NgramLanguageModel.Empty(Code);
+            return NgramLanguageModel.Empty(language);
         }
         catch (IOException ex)
         {
@@ -407,7 +419,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             string msg = $"I/O failure reading '{NgramAsset}': {ex.Message}; falling back to unigram ranking.";
             logger.Log(PeroLogLevel.Warning, nameof(UkrainianLanguagePack), ioCode, msg, ex);
             warnings.Add(new EngineWarning(ioCode, msg, nameof(UkrainianLanguagePack)));
-            return NgramLanguageModel.Empty(Code);
+            return NgramLanguageModel.Empty(language);
         }
     }
 

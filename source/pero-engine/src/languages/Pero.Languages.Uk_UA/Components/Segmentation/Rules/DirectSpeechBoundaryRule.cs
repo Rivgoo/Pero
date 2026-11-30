@@ -1,6 +1,5 @@
 using Pero.Core.Document;
 using Pero.Engine.Structure;
-using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Configuration;
 
 namespace Pero.Languages.Uk_UA.Components.Segmentation.Rules;
@@ -38,7 +37,7 @@ public sealed class DirectSpeechBoundaryRule : ISentenceBoundaryRule
         if (nextAfterDash.IsLowerCase())
             return SentenceBoundaryDecision.DoNotBreak;
 
-        if (_profile.StructuralAbbreviations.Contains(nextAfterDash.Text.ToLower(UkrainianLexer.UkCulture)))
+        if (_profile.StructuralAbbreviations.Contains(nextAfterDash.NormalizedText))
             return SentenceBoundaryDecision.DoNotBreak;
 
         return SentenceBoundaryDecision.Pass;

@@ -112,6 +112,22 @@ internal static class HostMapper
             resolvedMaxSuggestions));
     }
 
+    public static Result<IncrementalSyncMode> ParseIncrementalSyncMode(string? rawMode)
+    {
+        if (string.IsNullOrWhiteSpace(rawMode) ||
+            !Enum.TryParse(rawMode.Trim(), ignoreCase: true, out IncrementalSyncMode parsed) ||
+            !Enum.IsDefined(parsed) ||
+            int.TryParse(rawMode.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            return Error.Validation(
+                "Incremental.InvalidSyncMode",
+                "Unknown incremental sync mode '{0}'.",
+                rawMode ?? "<null>");
+        }
+
+        return Result<IncrementalSyncMode>.Ok(parsed);
+    }
+
     public static HostErrorDto MapError(Error error)
     {
         ArgumentNullException.ThrowIfNull(error);
@@ -176,6 +192,28 @@ internal static class HostMapper
         return new HostAnalyzeResponseDto(
             requestId,
             IsSuccess: true,
+            MapDiagnostics(report.Diagnostics),
+            MapStatistics(report.Statistics),
+            MapWarnings(report.Warnings),
+            MapTelemetry(report.Telemetry),
+            processingTimeMs);
+    }
+
+    public static HostIncrementalAnalyzeResponseDto MapIncrementalReport(
+        string requestId,
+        IncrementalAnalysisReport report,
+        double processingTimeMs)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+
+        return new HostIncrementalAnalyzeResponseDto(
+            requestId,
+            IsSuccess: true,
+            report.AppliedVersion,
+            report.ResyncRequired,
+            report.IsComplete,
+            report.ProcessedChunksCount,
+            report.PendingChunksCount,
             MapDiagnostics(report.Diagnostics),
             MapStatistics(report.Statistics),
             MapWarnings(report.Warnings),

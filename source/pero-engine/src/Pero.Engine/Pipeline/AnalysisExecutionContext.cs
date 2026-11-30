@@ -72,6 +72,16 @@ internal sealed class AnalysisExecutionContext : IPipelineContext
     public IReadOnlyList<SpellCheckTrace> SpellCheckTraces => _spellCheckTraces;
     public IReadOnlyList<EngineWarning> Warnings => _warnings;
 
+    internal ISentenceScopeMaskLayer? SentenceScopeMask { get; init; }
+    internal bool SuppressParagraphAnalyzers { get; init; }
+    internal ISessionVocabularyLayer? ExternalSessionVocabulary { get; init; }
+
+    public bool ShouldAnalyzeSentence(int sentenceIndex) =>
+        SentenceScopeMask is null || SentenceScopeMask.ShouldAnalyzeSentence(sentenceIndex);
+
+    public bool ShouldAnalyzeParagraph(int paragraphIndex) =>
+        !SuppressParagraphAnalyzers;
+
     public void AddWarning(EngineWarning warning)
     {
         ArgumentNullException.ThrowIfNull(warning);

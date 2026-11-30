@@ -12,6 +12,8 @@ public sealed class DocumentStructureStage : IPipelineStage
         _structureBuilder = structureBuilder;
     }
 
+    internal IDocumentStructureBuilder StructureBuilder => _structureBuilder;
+
     public string Name => "DocumentStructure";
 
     public void Execute(IPipelineContext context)

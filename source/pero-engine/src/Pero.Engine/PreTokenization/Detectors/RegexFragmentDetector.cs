@@ -7,8 +7,8 @@ using Pero.Core.Text;
 namespace Pero.Engine.PreTokenization.Detectors;
 
 /// <summary>
-/// Allocation-free regex detector using <see cref="SearchValues{Char}"/> SIMD pre-filtering
-/// and <see cref="Regex.EnumerateMatches(ReadOnlySpan{char})"/> over spans.
+/// Allocation-free regex detector using <see cref="SearchValues{Char}"/> SIMD pre-filtering,
+/// structural signal gating, and <see cref="Regex.EnumerateMatches(ReadOnlySpan{char})"/> over spans.
 /// </summary>
 public class RegexFragmentDetector : ITextFragmentDetector
 {
@@ -52,6 +52,9 @@ public class RegexFragmentDetector : ITextFragmentDetector
         if (_requiredSubstring is not null && text.IndexOf(_requiredSubstring.AsSpan(), _substringComparison) < 0)
             return;
 
+        if (!HasPatternSignal(text))
+            return;
+
         try
         {
             foreach (ValueMatch match in _regex.EnumerateMatches(text))
@@ -72,6 +75,8 @@ public class RegexFragmentDetector : ITextFragmentDetector
             // Defensive safeguard: if an adversarial slice hits regex budget, leave remaining text as prose.
         }
     }
+
+    protected virtual bool HasPatternSignal(ReadOnlySpan<char> text) => true;
 
     protected virtual int TrimMatchLength(ReadOnlySpan<char> text, int index, int length) => length;
 
