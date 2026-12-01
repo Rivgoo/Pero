@@ -36,4 +36,13 @@ public interface IMorphologicalContextScorer<TTag> where TTag : MorphologicalTag
     /// so standard modern forms win close ranking ties.
     /// </summary>
     float ScoreLexicalFeatures(CorrectionCandidate<TTag> candidate) => 0f;
+
+    /// <summary>
+    /// Returns <see langword="true"/> when two candidates occupy compatible grammatical slots
+    /// (e.g., identical POS, case, number, and gender), distinguishing stem-diacritic/gemination variants
+    /// from intentional inflectional forms.
+    /// </summary>
+    bool AreMorphologicallyEquivalent(
+        CorrectionCandidate<TTag> original,
+        CorrectionCandidate<TTag> replacement) => false;
 }

@@ -190,12 +190,99 @@ public sealed class ViterbiAndRealWordEngineTests
         hitA.IsSyntacticRuleHit.Should().BeTrue();
     }
 
+    [Fact]
+    public void RealWordContextualDetector_GateB0_CatchesObsoleteOrEquivalentStemVariantsWithoutFlaggingInflections()
+    {
+        var lexicon = new FakeMorphologicalLexicon<SyntheticMorphologyTag>(LanguageCode.UkUa)
+            .Add("це", "це", new SyntheticMorphologyTag("pron"), 31)
+            .Add("важливе", "важливий", new SyntheticMorphologyTag("adj"), 24)
+            .Add("житя", "життя", new SyntheticMorphologyTag("noun", "rare"), 1)
+            .Add("життя", "життя", new SyntheticMorphologyTag("noun", ""), 26)
+            .Add("рідна", "рідний", new SyntheticMorphologyTag("adj"), 22)
+            .Add("украіна", "україна", new SyntheticMorphologyTag("noun", "f:v_naz"), 0)
+            .Add("україна", "україна", new SyntheticMorphologyTag("noun", "f:v_naz"), 28)
+            .Add("процвітає", "процвітати", new SyntheticMorphologyTag("verb"), 20)
+            .Add("о", "о", new SyntheticMorphologyTag("intj"), 24)
+            .Add("книго", "книга", new SyntheticMorphologyTag("noun", "f:v_kly"), 0)
+            .Add("книга", "книга", new SyntheticMorphologyTag("noun", "f:v_naz"), 28)
+            .Add("шо", "шо", new SyntheticMorphologyTag("part", "rare"), 8)
+            .Add("що", "що", new SyntheticMorphologyTag("pron", ""), 31)
+            .Add("було", "бути", new SyntheticMorphologyTag("verb"), 28);
+
+        using MemoryStream ngramStream = new SyntheticNgramStreamBuilder(LanguageCode.UkUa)
+            .AddBigram("шо", "було", 10)
+            .BuildCompressedStream();
+
+        NgramLanguageModel ngrams = NgramLanguageModel.Load(ngramStream, LanguageCode.UkUa).AssertSuccess();
+        SafePenaltyMatrix penalty = SafePenaltyMatrix.Create(new PenaltyMatrixDefinition
+        {
+            Alphabet = ['а', 'б', 'в', 'г', 'д', 'е', 'ж', 'и', 'і', 'ї', 'к', 'л', 'н', 'о', 'п', 'р', 'т', 'у', 'х', 'ш', 'щ', 'я'],
+            CrossOsDiacriticPairs = [('і', 'ї')],
+            CrossOsDiacriticPairCost = 0.14f,
+            PhoneticPairs = [('а', 'о')],
+            PhoneticPairCost = 0.20f
+        }).AssertSuccess();
+
+        var scorer = new PenalizingFeatureScorer();
+        var symSpell = new VirtualSymSpellEngine<SyntheticMorphologyTag>(lexicon, penalty);
+        var ranker = new LogLinearCandidateRanker<SyntheticMorphologyTag>(ngrams, SpellingScoringWeights.Default, scorer, lexicon, penalty);
+        var detector = new RealWordContextualDetector<SyntheticMorphologyTag>(lexicon, ngrams, symSpell, ranker, syntacticRule: null, scorer);
+
+        AnalyzedDocument gemDoc = TestDocumentFactory.FromSingleSentenceWords("це", "важливе", "житя");
+        gemDoc.Annotations.SetLayer<IMorphologyLayer>(new EmptyMorphLayer());
+        detector.TryDetect(gemDoc, gemDoc.Tokens[4], "житя", out RealWordProposal<SyntheticMorphologyTag> gemHit).Should().BeTrue();
+        gemHit.WinningCandidate.Candidate.Word.Should().Be("життя");
+
+        AnalyzedDocument diaDoc = TestDocumentFactory.FromSingleSentenceWords("рідна", "украіна", "процвітає");
+        diaDoc.Annotations.SetLayer<IMorphologyLayer>(new EmptyMorphLayer());
+        detector.TryDetect(diaDoc, diaDoc.Tokens[2], "украіна", out RealWordProposal<SyntheticMorphologyTag> diaHit).Should().BeTrue();
+        diaHit.WinningCandidate.Candidate.Word.Should().Be("україна");
+
+        AnalyzedDocument vocDoc = TestDocumentFactory.FromSingleSentenceWords("о", "рідна", "книго");
+        vocDoc.Annotations.SetLayer<IMorphologyLayer>(new EmptyMorphLayer());
+        detector.TryDetect(vocDoc, vocDoc.Tokens[4], "книго", out _).Should().BeFalse("vocative case inflection must not be replaced by nominative");
+
+        AnalyzedDocument shoDoc = TestDocumentFactory.FromSingleSentenceWords("шо", "це", "було");
+        shoDoc.Annotations.SetLayer<IMorphologyLayer>(new EmptyMorphLayer());
+        detector.TryDetect(shoDoc, shoDoc.Tokens[0], "шо", out _).Should().BeFalse("colloquial 'шо' exceeds 0.35f edit distance to 'що'");
+    }
+
     private sealed class PenalizingFeatureScorer : IMorphologicalContextScorer<SyntheticMorphologyTag>
     {
         public IMorphologicalAgreementContext? BuildContext(Sentence? sentence, Token targetToken, IMorphologyLayer? morphologyLayer) => null;
         public float ScoreAgreement(CorrectionCandidate<SyntheticMorphologyTag> candidate, IMorphologicalAgreementContext context) => 0f;
-        public float ScoreLexicalFeatures(CorrectionCandidate<SyntheticMorphologyTag> candidate) =>
-            candidate.Tagsets.Any(static t => t.Features == "rare") ? 0.50f : 0f;
+
+        public float ScoreLexicalFeatures(CorrectionCandidate<SyntheticMorphologyTag> candidate)
+        {
+            for (int i = 0; i < candidate.Tagsets.Count; i++)
+            {
+                if (candidate.Tagsets[i].Features == "rare")
+                    return 0.50f;
+            }
+
+            return 0f;
+        }
+
+        public bool AreMorphologicallyEquivalent(
+            CorrectionCandidate<SyntheticMorphologyTag> original,
+            CorrectionCandidate<SyntheticMorphologyTag> replacement)
+        {
+            for (int i = 0; i < original.Tagsets.Count; i++)
+            {
+                SyntheticMorphologyTag o = original.Tagsets[i];
+                for (int j = 0; j < replacement.Tagsets.Count; j++)
+                {
+                    SyntheticMorphologyTag r = replacement.Tagsets[j];
+                    if (string.Equals(o.PartOfSpeech, r.PartOfSpeech, StringComparison.Ordinal) &&
+                        string.Equals(o.Features, r.Features, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
     }
 
     private sealed class SimpleNaSyntacticRule : IRealWordSyntacticRule<SyntheticMorphologyTag>

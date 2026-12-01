@@ -40,8 +40,27 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
         new HashSet<string>(StringComparer.Ordinal)
         {
             "не", "ні", "на", "до", "за", "по", "та", "то", "бо", "чи", "ще", "це", "де", "як", "же", "би",
-            "ти", "ми", "ви", "їх", "її", "їм", "от", "ну", "он", "ту", "те", "ті", "ця", "ці", "цю", "із", "зі", "об", "од", "усі", "всі", "все", "так", "там", "тут"
+            "ти", "ми", "ви", "їх", "її", "їм", "от", "ну", "он", "ту", "те", "ті", "ця", "ці", "цю",
+            "із", "зі", "об", "од", "усі", "всі", "все", "так", "там", "тут"
         }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, GrammarCase> _strictSingleCasePrepositions =
+        new Dictionary<string, GrammarCase>(StringComparer.Ordinal)
+        {
+            ["при"] = GrammarCase.Locative,
+            ["без"] = GrammarCase.Genitive,
+            ["для"] = GrammarCase.Genitive,
+            ["біля"] = GrammarCase.Genitive,
+            ["до"] = GrammarCase.Genitive,
+            ["від"] = GrammarCase.Genitive,
+            ["після"] = GrammarCase.Genitive,
+            ["проти"] = GrammarCase.Genitive,
+            ["серед"] = GrammarCase.Genitive,
+            ["навколо"] = GrammarCase.Genitive,
+            ["щодо"] = GrammarCase.Genitive,
+            ["крізь"] = GrammarCase.Accusative,
+            ["через"] = GrammarCase.Accusative
+        }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private readonly CompositeLexicon<UkMorphologyTag> _lexicon;
     private readonly FrozenSet<string> _brandExceptions;
@@ -487,20 +506,28 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
                 }
             }
 
-            // A4. Accidental mid-word space producing a rare/obscure half ("Веселий при віт друзям" -> "привіт", TYP-D06)
+            // A4. Accidental mid-word space producing a rare/obscure half or prep-case break ("Веселий при віт друзям" -> "привіт", TYP-D06)
             string combinedKnown = string.Concat(norm1, norm3);
             if (combinedKnown.Length >= 5 &&
                 TryGetStandardLexiconFrequency(combinedKnown.AsSpan(), out byte mergedFreq))
             {
                 ulong h1 = MurmurHash3.Hash(norm1);
                 ulong h3 = MurmurHash3.Hash(norm3);
+                ulong hMerged = MurmurHash3.Hash(combinedKnown);
                 byte pairBi = _ngramModel.IsEmpty ? (byte)0 : _ngramModel.GetBigramScore(h1, h3);
                 byte leftOuterBi = !_ngramModel.IsEmpty && prevWordHash != 0UL ? _ngramModel.GetBigramScore(prevWordHash, h1) : (byte)0;
                 byte rightOuterBi = !_ngramModel.IsEmpty && nextWordHash != 0UL ? _ngramModel.GetBigramScore(h3, nextWordHash) : (byte)0;
+                byte mergedBiLeft = !_ngramModel.IsEmpty && prevWordHash != 0UL ? _ngramModel.GetBigramScore(prevWordHash, hMerged) : (byte)0;
+                byte mergedBiRight = !_ngramModel.IsEmpty && nextWordHash != 0UL ? _ngramModel.GetBigramScore(hMerged, nextWordHash) : (byte)0;
                 byte minHalfFreq = Math.Min(freq1, freq3);
 
-                bool isRareCollision = (minHalfFreq <= 6 && mergedFreq >= 12) ||
-                                       (minHalfFreq <= 12 && mergedFreq >= minHalfFreq + 6 && leftOuterBi == 0 && rightOuterBi == 0);
+                bool isRareCollision =
+                    (minHalfFreq <= 6 && mergedFreq >= 9) ||
+                    (minHalfFreq <= 11 && mergedFreq >= minHalfFreq + 3 && leftOuterBi == 0 && rightOuterBi == 0) ||
+                    (minHalfFreq <= 14 && mergedFreq >= minHalfFreq && leftOuterBi == 0 && rightOuterBi == 0 &&
+                     (mergedBiLeft >= 20 || mergedBiRight >= 20)) ||
+                    (minHalfFreq <= 14 && mergedFreq >= minHalfFreq && rightOuterBi == 0 &&
+                     !t3.HasTrait(TokenTraits.StartsUpper) && IsStrictPrepositionCaseMismatch(norm1, tags3));
 
                 if (pairBi == 0 && isRareCollision)
                 {
@@ -602,6 +629,24 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
         }
 
         return false;
+    }
+
+    private static bool IsStrictPrepositionCaseMismatch(string prepNormalized, UkMorphologyTag[] rightTags)
+    {
+        if (rightTags.Length == 0 || !_strictSingleCasePrepositions.TryGetValue(prepNormalized, out GrammarCase requiredCase))
+            return false;
+
+        for (int i = 0; i < rightTags.Length; i++)
+        {
+            UkMorphologyTag tag = rightTags[i];
+            if (tag.PartOfSpeech != PartOfSpeech.Noun)
+                return false;
+
+            if (tag.Case == requiredCase || tag.Case is GrammarCase.Uninflected or GrammarCase.None)
+                return false;
+        }
+
+        return true;
     }
 
     private bool ShouldDeferToNextWordPair(IReadOnlyList<Token> tokens, int idx3, string norm3)

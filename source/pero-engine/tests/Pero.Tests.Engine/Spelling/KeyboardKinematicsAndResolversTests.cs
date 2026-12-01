@@ -160,6 +160,7 @@ public sealed class KeyboardKinematicsAndResolversTests
             .AddEntry("вови", "вова", new SyntheticMorphologyTag("noun"), 25)
             .AddEntry("вивід", "вивід", new SyntheticMorphologyTag("noun"), 25)
             .AddEntry("привіт", "привіт", new SyntheticMorphologyTag("intj"), 26)
+            .AddEntry("править", "правити", new SyntheticMorphologyTag("verb"), 28)
             .AddEntry("університет", "університет", new SyntheticMorphologyTag("noun"), 24)
             .AddEntry("поміщалося", "поміщатися", new SyntheticMorphologyTag("verb"), 20)
             .AddEntry("життя", "життя", new SyntheticMorphologyTag("noun"), 28)
@@ -179,10 +180,11 @@ public sealed class KeyboardKinematicsAndResolversTests
         omissionResolver.CollectCandidates("ніверситет".AsSpan(), hits);
         hits.Select(static c => c.Word).Should().Contain("університет");
 
-        // Omission + phonetic substitution ("првит" -> "привіт")
+        // Omission + phonetic sub ("првит" -> "привіт") must never be starved by 2-omission ("править")
         hits.Clear();
         omissionResolver.CollectCandidates("првит".AsSpan(), hits);
         hits.Select(static c => c.Word).Should().Contain("привіт");
+        hits.OrderBy(static c => c.BaseScore).First().Word.Should().Be("привіт");
 
         // Two-Phase Anchor-First FuzzyMatcher must never let 'в' subtrees starve 'п'
         var fuzzy = new ThreadSafeFuzzyMatcher<SyntheticMorphologyTag>(
@@ -268,6 +270,7 @@ public sealed class KeyboardKinematicsAndResolversTests
             CrossOsDiacriticPairs = [('ґ', '\''), ('і', 'ї'), ('е', 'є'), ('г', 'ґ')],
             PhoneticPairs = [('е', 'и'), ('і', 'и')],
             Vowels = new HashSet<char> { 'а', 'е', 'є', 'и', 'і', 'ї', 'о', 'у', 'ю', 'я' },
+            InsertionCostOverrides = new Dictionary<char, float> { ['\''] = 0.10f, ['ь'] = 0.40f, ['й'] = 0.40f },
             NonNeighborSubstitutionPenalty = 0.16f,
             VowelInsertionCost = 0.42f,
             ConsonantInsertionCost = 0.52f

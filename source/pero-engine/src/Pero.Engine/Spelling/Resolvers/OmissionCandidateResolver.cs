@@ -21,7 +21,8 @@ public sealed class OmissionCandidateResolver<TTag>(
     private const int MaxDepthBuffer = 36;
     private const int PureOmissionNodeBudget = 1_500;
     private const int RelaxedSubNodeBudget = 1_200;
-    private const float MaxRelaxedSubStepCost = 0.37f;
+    private const float MaxRelaxedSubStepCost = 0.39f;
+    private const float SingleOmissionSkipPass2Threshold = 0.63f;
     private const float MaxAllowedOmissionCost = 1.65f;
     private const float GeminationOmissionCost = 0.22f;
 
@@ -69,9 +70,9 @@ public sealed class OmissionCandidateResolver<TTag>(
             bestByWord,
             cancellationToken);
 
-        // Pass 2: Omission + at most 1 tight phonetic/neighbor substitution ("првит" -> "привіт", "людии" -> "людини")
-        bool hasCheapPureHit = HasHitAtOrBelowCost(bestByWord, 0.90f);
-        if (!hasCheapPureHit && word.Length >= 4)
+        // Pass 2: Only skip when Pass 1 already found a single-char omission; 2-omission hits must never starve 1-omission+1-sub
+        bool hasSingleOmissionHit = HasHitAtOrBelowCost(bestByWord, SingleOmissionSkipPass2Threshold);
+        if (!hasSingleOmissionHit && word.Length >= 4)
         {
             int relaxedNodes = 0;
             SearchSubsequence(
@@ -176,7 +177,7 @@ public sealed class OmissionCandidateResolver<TTag>(
         }
 
         // Branch B: Skip omitted character(s) along FST arcs
-        if (omittedCount < maxOmissions && omittedCount + subUsed < maxOmissions + maxSubs)
+        if (omittedCount < maxOmissions && omittedCount + subUsed < maxOmissions)
         {
             for (int i = 0; i < arcCount; i++)
             {
@@ -194,7 +195,13 @@ public sealed class OmissionCandidateResolver<TTag>(
                 if (matchedCount == 0 && !ChildHasArcForChar(reader, nextOffset, typedWord[0]))
                     continue;
 
-                float stepCost = ComputeOmissionStepCost(transitionChar, prevCandidateChar, depth, typedWord.Length + omittedCount + 1, omittedCount);
+                float stepCost = ComputeOmissionStepCost(
+                    transitionChar,
+                    prevCandidateChar,
+                    depth,
+                    typedWord.Length + omittedCount + 1,
+                    omittedCount);
+
                 float nextCost = currentCost + stepCost;
                 if (nextCost > MaxAllowedOmissionCost)
                     continue;
@@ -314,11 +321,14 @@ public sealed class OmissionCandidateResolver<TTag>(
             return;
         }
 
-        // Preserve neutral 0f confidence for single-edit pure omissions so SymSpell/Ranker balance cleanly;
-        // assign structural confidence for multi-edit omissions (2..3 omissions or omission+sub)
-        float confidence = omittedCount >= 2 || (omittedCount >= 1 && subUsed >= 1)
-            ? (omittedCount <= 2 ? 0.72f : 0.62f)
-            : 0f;
+        // Preserve neutral 0f for single-edit ops; calibrate multi-edit confidence so abstention stays safe without distorting rank order
+        float confidence = (omittedCount, subUsed) switch
+        {
+            (>= 3, 0) => 0.30f,
+            (1, >= 1) => 0.35f,
+            (>= 2, _) => 0.20f,
+            _ => 0f
+        };
 
         float baseScore = editCost - (frequency * 0.025f) - (confidence * 0.25f);
         string word = formSpan.ToString();

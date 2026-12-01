@@ -269,6 +269,38 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
         return minPenalty == float.MaxValue ? 0f : minPenalty;
     }
 
+    public bool AreMorphologicallyEquivalent(
+        CorrectionCandidate<UkMorphologyTag> original,
+        CorrectionCandidate<UkMorphologyTag> replacement)
+    {
+        if (original.Tagsets.Count == 0 || replacement.Tagsets.Count == 0)
+            return false;
+
+        for (int i = 0; i < original.Tagsets.Count; i++)
+        {
+            UkMorphologyTag o = original.Tagsets[i];
+            for (int j = 0; j < replacement.Tagsets.Count; j++)
+            {
+                UkMorphologyTag r = replacement.Tagsets[j];
+                if (o.PartOfSpeech != r.PartOfSpeech)
+                    continue;
+
+                if (o.Case != GrammarCase.None && r.Case != GrammarCase.None && o.Case != r.Case)
+                    continue;
+
+                if (o.Number != GrammarNumber.None && r.Number != GrammarNumber.None && o.Number != r.Number)
+                    continue;
+
+                if (o.Gender != GrammarGender.None && r.Gender != GrammarGender.None && o.Gender != r.Gender)
+                    continue;
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static float ComputeSingleTagFeaturePenalty(GrammarFeatures features)
     {
         if ((features & (GrammarFeatures.Bad | GrammarFeatures.Vulgar | GrammarFeatures.Obscene)) != 0)
@@ -277,7 +309,7 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
         if ((features & (GrammarFeatures.Archaic | GrammarFeatures.Slang | GrammarFeatures.Substandard)) != 0)
             return 0.50f;
 
-        if ((features & GrammarFeatures.Alternative) != 0)
+        if ((features & (GrammarFeatures.Alternative)) != 0)
             return 0.45f;
 
         if ((features & (GrammarFeatures.Rare | GrammarFeatures.Colloquial | GrammarFeatures.Variant)) != 0)

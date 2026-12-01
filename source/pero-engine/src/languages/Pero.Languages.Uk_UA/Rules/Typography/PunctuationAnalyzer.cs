@@ -408,7 +408,9 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
         {
             Token prevWord = tokens[i - 1];
             Token nextWord = tokens[i + 2];
-            byte bi = _ngramModel.GetBigramScore(MurmurHash3.Hash(prevWord.NormalizedText), MurmurHash3.Hash(nextWord.NormalizedText));
+            byte bi = _ngramModel.GetBigramScore(
+                MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(prevWord.NormalizedText)),
+                MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(nextWord.NormalizedText)));
             if (bi >= 80)
             {
                 string capitalizedNext = char.ToUpper(nextWord.Text[0], UkrainianLexer.UkCulture) + nextWord.Text[1..];

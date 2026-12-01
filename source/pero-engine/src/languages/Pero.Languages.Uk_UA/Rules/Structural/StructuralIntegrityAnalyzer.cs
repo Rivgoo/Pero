@@ -132,7 +132,7 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
         IAnalysisContext context,
         IDiagnosticCollector collector)
     {
-        // Look ahead for a matching reversed '«' that is NOT closed by a subsequent '»'
+        // Look ahead for a matching reversed '«' that is NOT closed before any subsequent '«'
         for (int j = openIndex + 1; j < tokens.Count; j++)
         {
             if (tokens[j].Text == "»")
@@ -144,6 +144,9 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
             bool followedByClosingGuillemet = false;
             for (int k = j + 1; k < tokens.Count; k++)
             {
+                if (tokens[k].Text == "«")
+                    break;
+
                 if (tokens[k].Text == "»")
                 {
                     followedByClosingGuillemet = true;

@@ -366,8 +366,9 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         }
 
         // Tier 1A: Deterministic Run-Length Elongation Collapser (+ chained single-word recovery on skeletons)
+        RleResolutionResult<UkMorphologyTag> rleResult = default;
         if (request.Signal.HasSignal(TypoSignalFlags.HasElongationRun3Plus))
-            CollectTierOneElongation(in request);
+            rleResult = CollectTierOneElongation(in request);
 
         // Tier 1B: O(1) Precompiled Anagram Index & Near-Anagram Recovery
         if (request.CacheKey.SearchTarget.Length >= 5)
@@ -402,15 +403,29 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         bestSingleEditCost = ComputeBestSingleWordEditCost(candidateMap);
         if (request.CacheKey.DeepFuzzyEnabled &&
             bestSingleEditCost > _options.DeepFuzzyTriggerEditCost &&
-            !HasCleanContextFreeSegmentation(request.CacheKey.SearchTarget, request.Signal))
+            !HasCleanContextFreeSegmentation(request.CacheKey.SearchTarget, request.Signal, rleResult))
         {
-            CollectDeepFuzzyFallback(in request);
+            CollectDeepFuzzyFallback(in request, rleResult);
         }
     }
 
-    private bool HasCleanContextFreeSegmentation(string searchTarget, TypoSignalProfile signal)
+    private bool HasCleanContextFreeSegmentation(
+        string searchTarget,
+        TypoSignalProfile signal,
+        RleResolutionResult<UkMorphologyTag> rleResult)
     {
-        if (searchTarget.Length < 9 || signal.HasSignal(TypoSignalFlags.HasElongationRun3Plus))
+        if (signal.HasSignal(TypoSignalFlags.HasElongationRun3Plus))
+        {
+            string? skeleton = rleResult.ChainedSkeleton;
+            if (string.IsNullOrEmpty(skeleton) || skeleton.Length < 8)
+                return false;
+
+            var rleProbe = new List<CorrectionCandidate<UkMorphologyTag>>(2);
+            _viterbiSegmenter.CollectExactSegmentations(skeleton.AsSpan(), new SegmentationContext(0UL, 0UL, 3), rleProbe);
+            return rleProbe.Count > 0;
+        }
+
+        if (searchTarget.Length < 9)
             return false;
 
         var probe = new List<CorrectionCandidate<UkMorphologyTag>>(2);
@@ -471,7 +486,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
 
         _viterbiSegmenter.CollectExactSegmentations(searchTarget.AsSpan(), segContext, splitBuffer);
 
-        // Run anchored split+typo recovery whenever no low-cost single word exists and exact splits are absent or weak (e.g., 3-segment fragmentation)
+        // Run anchored split+typo recovery whenever no low-cost single word exists and exact splits are absent or weak
         bool shouldTryAnchoredSplit = bestSingleCost > 0.70f &&
                                       searchTarget.Length >= 7 &&
                                       (splitBuffer.Count == 0 || !HasStrongTwoPartSplit(splitBuffer));
@@ -499,7 +514,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         return false;
     }
 
-    private void CollectTierOneElongation(in CandidateCollectionRequest request)
+    private RleResolutionResult<UkMorphologyTag> CollectTierOneElongation(in CandidateCollectionRequest request)
     {
         using (request.Context.Telemetry.Measure("SpellCheck.Tier1.RleElongation"))
         {
@@ -516,6 +531,8 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             {
                 CollectChainedElongationSingleWordRecovery(rleResult.ChainedSkeleton, in request);
             }
+
+            return rleResult;
         }
     }
 
@@ -556,7 +573,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
                     hit.Frequency,
                     hit.BaseScore + rleChainCost,
                     hit.Tagsets,
-                    Math.Max(hit.HeuristicConfidence, 0.72f),
+                    Math.Max(hit.HeuristicConfidence, 0.50f),
                     "RleChain.Omission"));
             }
         }
@@ -661,15 +678,40 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         }
     }
 
-    private void CollectDeepFuzzyFallback(in CandidateCollectionRequest request)
+    private void CollectDeepFuzzyFallback(
+        in CandidateCollectionRequest request,
+        RleResolutionResult<UkMorphologyTag> rleResult)
     {
         using (request.Context.Telemetry.Measure("SpellCheck.FuzzyMatcher"))
         {
+            bool useRleSkeleton = request.Signal.HasSignal(TypoSignalFlags.HasElongationRun3Plus) &&
+                                  rleResult.ChainedSkeleton is { Length: >= 3 };
+
+            string fuzzyTarget = useRleSkeleton
+                ? rleResult.ChainedSkeleton!
+                : request.CacheKey.SearchTarget;
+
+            float chainPenalty = useRleSkeleton ? 0.15f : 0f;
+
             foreach (CorrectionCandidate<UkMorphologyTag> fuzzyCandidate in _fuzzyMatcher.Suggest(
-                         request.CacheKey.SearchTarget,
+                         fuzzyTarget,
                          request.Context.CancellationToken))
             {
-                MergeCandidate(request.Scratch.CandidateMap, fuzzyCandidate);
+                if (chainPenalty > 0f)
+                {
+                    MergeCandidate(request.Scratch.CandidateMap, new CorrectionCandidate<UkMorphologyTag>(
+                        fuzzyCandidate.Word,
+                        fuzzyCandidate.EditDistance + chainPenalty,
+                        fuzzyCandidate.Frequency,
+                        fuzzyCandidate.BaseScore + chainPenalty,
+                        fuzzyCandidate.Tagsets,
+                        fuzzyCandidate.HeuristicConfidence,
+                        "RleChain.Fuzzy"));
+                }
+                else
+                {
+                    MergeCandidate(request.Scratch.CandidateMap, fuzzyCandidate);
+                }
             }
         }
     }
@@ -701,8 +743,12 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             ? sentence.GetNextSignificantToken(token)
             : document.GetNextSignificantToken(token);
 
-        ulong prevHash = prev is { Kind: TokenKind.Word } ? MurmurHash3.Hash(prev.NormalizedText) : 0UL;
-        ulong nextHash = next is { Kind: TokenKind.Word } ? MurmurHash3.Hash(next.NormalizedText) : 0UL;
+        ulong prevHash = prev is { Kind: TokenKind.Word }
+            ? MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(prev.NormalizedText))
+            : 0UL;
+        ulong nextHash = next is { Kind: TokenKind.Word }
+            ? MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(next.NormalizedText))
+            : 0UL;
         return (prevHash, nextHash);
     }
 

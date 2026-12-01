@@ -481,7 +481,9 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         {
             char c = lowered[i];
             if (_profile.RuToUkMap.TryGetValue(c, out string[]? replacements))
+            {
                 beams = ExpandBeams(beams, replacements, MaxRuBeamCandidates);
+            }
             else
             {
                 for (int b = 0; b < beams.Count; b++)
@@ -630,7 +632,7 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
             string rightNorm = UkrainianWordNormalizer.NormalizeForLexicon(chunk[2].NormalizedText);
 
             bool leftKnown = _lexicon.TryGetFrequencyAndTags(leftNorm.AsSpan(), out byte leftFreq, out UkMorphologyTag[] leftTags);
-            bool rightKnown = _lexicon.TryGetFrequencyAndTags(rightNorm.AsSpan(), out byte rightFreq, out UkMorphologyTag[] rightTags);
+            bool rightKnown = _lexicon.TryGetFrequencyAndTags(rightNorm.AsSpan(), out byte rightFreq, out _);
 
             if (_profile.JcukenPunctToCharMap.TryGetValue(punctChar, out char jcukenChar))
             {
@@ -655,12 +657,12 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
                 }
             }
 
-            // No JCUKEN word formed: preserve normal MissingSpaceAfter behavior ("Привіт,світ." -> "Привіт, світ.")
+            // No JCUKEN word formed: preserve normal MissingSpaceAfter behavior ("Привіт,світ.", "за,раз", "про,те")
             if (punctChar is ',' or '.' or ';' or ':' &&
-                chunk[0].Text.Length >= 3 &&
-                chunk[2].Text.Length >= 3 &&
                 leftKnown &&
-                rightKnown)
+                rightKnown &&
+                ((chunk[0].Text.Length >= 3 && chunk[2].Text.Length >= 3) ||
+                 (leftFreq >= 8 && rightFreq >= 8)))
             {
                 return false;
             }
