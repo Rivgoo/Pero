@@ -4,6 +4,7 @@ using Pero.Core.Morphology;
 using Pero.Core.Pipeline;
 using Pero.Engine.Data.Lexicon;
 using Pero.Languages.Uk_UA.Components.Disambiguation;
+using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Models.Morphology;
 
 namespace Pero.Languages.Uk_UA.Components;
@@ -11,12 +12,11 @@ namespace Pero.Languages.Uk_UA.Components;
 /// <summary>
 /// Enriches documents with morphological candidates, runs disambiguation rules per sentence,
 /// and publishes immutable <see cref="IMorphologyLayer"/> and <see cref="ISessionVocabularyLayer"/> annotations.
-/// Honors <see cref="ISentenceScopeMaskLayer"/> when incremental execution restricts active sentences.
+/// Honors <see cref="ISentenceScopeMaskLayer"/> while seeding valid vocabulary across all document sentences
+/// so progressive Tier-2 mega-paragraph batches maintain bit-identical session-bonus parity with full analysis.
 /// </summary>
 public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
 {
-    private const char CanonicalApostrophe = '\'';
-
     private readonly CompositeLexicon<UkMorphologyTag> _lexicon;
     private readonly IReadOnlyList<IDisambiguationRule> _rules;
 
@@ -51,7 +51,10 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
             cancellationToken.ThrowIfCancellationRequested();
 
             if (scopeMask is not null && !scopeMask.ShouldAnalyzeSentence(sentence.SentenceIndex))
+            {
+                SeedSessionVocabularyFromSkippedSentence(sentence, userLexicon, sessionValidWords);
                 continue;
+            }
 
             var sentenceCandidates = new Dictionary<int, IReadOnlyList<MorphologicalEntry>>(sentence.Tokens.Count);
 
@@ -61,9 +64,10 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
                 if (token.Kind != TokenKind.Word)
                     continue;
 
-                string lookupForm = NormalizeForLexiconLookup(token.NormalizedText);
+                string lookupForm = UkrainianWordNormalizer.NormalizeForLexicon(token.NormalizedText);
                 IReadOnlyList<MorphologicalEntry> entries = _lexicon.Analyze(lookupForm);
-                bool isUserAccepted = userLexicon is not null && userLexicon.Contains(token.NormalizedText.AsSpan());
+                bool isUserAccepted = userLexicon is not null &&
+                    (userLexicon.Contains(token.NormalizedText.AsSpan()) || userLexicon.Contains(lookupForm.AsSpan()));
 
                 candidatesByToken[token.DocumentIndex] = entries;
                 knownMask[token.DocumentIndex] = entries.Count > 0 || isUserAccepted;
@@ -107,14 +111,25 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
             new UkrainianSessionVocabularyLayer(sessionValidWords));
     }
 
-    private static string NormalizeForLexiconLookup(string normalizedText)
+    private void SeedSessionVocabularyFromSkippedSentence(
+        Sentence sentence,
+        IUserLexicon? userLexicon,
+        HashSet<string> sessionValidWords)
     {
-        if (!normalizedText.Contains('’') && !normalizedText.Contains('ʼ'))
-            return normalizedText;
+        for (int i = 0; i < sentence.Tokens.Count; i++)
+        {
+            Token token = sentence.Tokens[i];
+            if (token.Kind != TokenKind.Word)
+                continue;
 
-        return normalizedText
-            .Replace('’', CanonicalApostrophe)
-            .Replace('ʼ', CanonicalApostrophe);
+            string lookupForm = UkrainianWordNormalizer.NormalizeForLexicon(token.NormalizedText);
+            if (_lexicon.Contains(lookupForm.AsSpan()) ||
+                (userLexicon is not null &&
+                 (userLexicon.Contains(token.NormalizedText.AsSpan()) || userLexicon.Contains(lookupForm.AsSpan()))))
+            {
+                sessionValidWords.Add(lookupForm);
+            }
+        }
     }
 
     private sealed class UkrainianMorphologyLayer(

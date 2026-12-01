@@ -2,9 +2,12 @@ using Pero.Core.Diagnostics;
 using Pero.Core.Document;
 using Pero.Core.Identity;
 using Pero.Core.Pipeline;
+using Pero.Core.Text;
 using Pero.Engine.Analysis;
 using Pero.Engine.Data.Lexicon;
+using Pero.Engine.Data.Ngrams;
 using Pero.Engine.Structure;
+using Pero.Formats.Hashing;
 using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Configuration;
 using Pero.Languages.Uk_UA.Models.Morphology;
@@ -12,8 +15,10 @@ using Pero.Languages.Uk_UA.Models.Morphology;
 namespace Pero.Languages.Uk_UA.Rules.Typography;
 
 /// <summary>
-/// Validates Ukrainian punctuation spacing, grouped exclamation/question runs, double hyphens,
-/// asymmetric em-dash spacing, bracket/quote spacing (including contextual U+201C), and lexicon-verified apostrophe spacing.
+/// Validates Ukrainian punctuation spacing, malformed ellipses (respecting Правопис § 163 ?.. / !.. / ?!..),
+/// grouped exclamation/question runs, double hyphens/dashes, asymmetric em-dash/slash/hyphen spacing,
+/// duplicate periods around closing delimiters, bracket/quote spacing, bigram-gated mobile double-space
+/// period insertions, and lexicon-verified apostrophe spacing.
 /// </summary>
 public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
 {
@@ -22,16 +27,19 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
 
     private readonly CompositeLexicon<UkMorphologyTag> _lexicon;
     private readonly IUkrainianSegmentationProfile _segmentationProfile;
+    private readonly NgramLanguageModel _ngramModel;
 
     public PunctuationAnalyzer(
         CompositeLexicon<UkMorphologyTag> lexicon,
-        IUkrainianSegmentationProfile segmentationProfile)
+        IUkrainianSegmentationProfile segmentationProfile,
+        NgramLanguageModel? ngramModel = null)
     {
         ArgumentNullException.ThrowIfNull(lexicon);
         ArgumentNullException.ThrowIfNull(segmentationProfile);
 
         _lexicon = lexicon;
         _segmentationProfile = segmentationProfile;
+        _ngramModel = ngramModel ?? NgramLanguageModel.Empty(LanguageCode.UkUa);
     }
 
     public override string Name => "Punctuation";
@@ -41,6 +49,7 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctSpaceBeforeId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctMissingSpaceAfterId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctDoubleId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctMalformedEllipsisId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctExcessiveExclamationId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctExcessiveQuestionId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctSpaceBeforeApostropheId),
@@ -62,9 +71,12 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
             if (tokens[i].Kind != TokenKind.Punctuation)
                 continue;
 
+            if (collector.IsSpanClaimed(tokens[i].Span))
+                continue;
+
             CheckApostropheSpacing(tokens, i, collector);
-            CheckExcessivePunctuation(tokens[i], collector);
-            CheckDashUsage(tokens, i, collector);
+            CheckExcessivePunctuation(tokens, i, collector);
+            CheckDashAndSlashUsage(tokens, i, collector);
             CheckPunctuationSpacing(tokens, i, collector);
             CheckBracketAndQuoteSpacing(tokens, i, collector);
         }
@@ -108,36 +120,63 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
 
     private bool IsValidApostropheWord(Token leftWord, Token rightWord)
     {
-        string combined = $"{leftWord.NormalizedText}'{rightWord.NormalizedText}".ToLower(UkrainianLexer.UkCulture);
+        string combined = UkrainianWordNormalizer.NormalizeForLexicon(
+            $"{leftWord.NormalizedText}'{rightWord.NormalizedText}".ToLower(UkrainianLexer.UkCulture));
         return _lexicon.Contains(combined.AsSpan());
     }
 
-    private void CheckExcessivePunctuation(Token token, IDiagnosticCollector collector)
+    private void CheckExcessivePunctuation(IReadOnlyList<Token> tokens, int i, IDiagnosticCollector collector)
     {
+        Token token = tokens[i];
         if (token.Text.Length <= 1)
             return;
 
         if (token.Text[0] == '!' && AreAllEqual(token.Text, '!'))
+        {
             ReportReplacement(collector, token, UkrainianRuleCatalog.PunctExcessiveExclamationId, "!");
-        else if (token.Text[0] == '?' && AreAllEqual(token.Text, '?'))
+            return;
+        }
+
+        if (token.Text[0] == '?' && AreAllEqual(token.Text, '?'))
+        {
             ReportReplacement(collector, token, UkrainianRuleCatalog.PunctExcessiveQuestionId, "?");
+            return;
+        }
+
+        // TYP-E04 / TYP-K18: Malformed ellipsis (".." or "...."+), honoring Ukrainian Правопис § 163 ("?!..", "?..", "!..")
+        if (token.Text[0] == '.' && AreAllEqual(token.Text, '.') && token.Text.Length != 3)
+        {
+            if (token.Text.Length == 2 &&
+                i > 0 &&
+                token.HasTrait(TokenTraits.AdjacentToPrevious) &&
+                tokens[i - 1].Kind == TokenKind.Punctuation &&
+                (tokens[i - 1].Text.Contains('!') || tokens[i - 1].Text.Contains('?')))
+            {
+                return;
+            }
+
+            List<SuggestedFix> fixes = token.Text.Length == 2
+                ? [SuggestedFix.Replace(token.Span, "...", 0.90f), SuggestedFix.Replace(token.Span, ".", 0.78f)]
+                : [SuggestedFix.Replace(token.Span, "...", 0.92f)];
+
+            ReportFixes(collector, token, UkrainianRuleCatalog.PunctMalformedEllipsisId, fixes, confidence: 0.90f);
+        }
     }
 
-    private void CheckDashUsage(IReadOnlyList<Token> tokens, int i, IDiagnosticCollector collector)
+    private void CheckDashAndSlashUsage(IReadOnlyList<Token> tokens, int i, IDiagnosticCollector collector)
     {
         Token token = tokens[i];
 
         if (token.Text == "-")
         {
-            Token? prevSpace = i > 0 ? tokens[i - 1] : null;
-            Token? nextSpace = i + 1 < tokens.Count ? tokens[i + 1] : null;
+            Token? prev = i > 0 ? tokens[i - 1] : null;
+            Token? next = i + 1 < tokens.Count ? tokens[i + 1] : null;
 
-            if (prevSpace?.Kind == TokenKind.Whitespace && nextSpace?.Kind == TokenKind.Whitespace)
+            if (prev?.Kind == TokenKind.Whitespace && next?.Kind == TokenKind.Whitespace)
             {
                 Token? prevWord = i > 1 ? tokens[i - 2] : null;
                 Token? nextWord = i + 2 < tokens.Count ? tokens[i + 2] : null;
 
-                // Spaced numeric ranges ("10 - 20") are handled by NumberAndUnitAnalyzer (en-dash without spaces).
                 if (prevWord?.Kind == TokenKind.Number && nextWord?.Kind == TokenKind.Number)
                     return;
 
@@ -145,15 +184,44 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
                 if (prevWord is not null)
                     chunk.Add(prevWord);
 
-                chunk.Add(prevSpace);
+                chunk.Add(prev);
                 chunk.Add(token);
-                chunk.Add(nextSpace);
+                chunk.Add(next);
 
                 if (nextWord is not null)
                     chunk.Add(nextWord);
 
                 string suggestion = $"{prevWord?.Text ?? string.Empty} — {nextWord?.Text ?? string.Empty}";
                 ReportReplacement(collector, chunk, UkrainianRuleCatalog.PunctHyphenForDashId, suggestion);
+                return;
+            }
+
+            // TYP-L09: Asymmetric spacing around compound hyphen ("будь -який" or "будь- який" -> "будь-який")
+            if (prev?.Kind == TokenKind.Whitespace && next?.Kind == TokenKind.Word && i > 1 && tokens[i - 2].Kind == TokenKind.Word)
+            {
+                Token leftWord = tokens[i - 2];
+                string compound = UkrainianWordNormalizer.NormalizeForLexicon($"{leftWord.NormalizedText}-{next.NormalizedText}");
+                if (_lexicon.Contains(compound.AsSpan()))
+                {
+                    ReportReplacement(
+                        collector,
+                        [leftWord, prev, token, next],
+                        UkrainianRuleCatalog.PunctSpaceBeforeId,
+                        $"{leftWord.Text}-{next.Text}");
+                }
+            }
+            else if (prev?.Kind == TokenKind.Word && next?.Kind == TokenKind.Whitespace && i + 2 < tokens.Count && tokens[i + 2].Kind == TokenKind.Word)
+            {
+                Token rightWord = tokens[i + 2];
+                string compound = UkrainianWordNormalizer.NormalizeForLexicon($"{prev.NormalizedText}-{rightWord.NormalizedText}");
+                if (_lexicon.Contains(compound.AsSpan()))
+                {
+                    ReportReplacement(
+                        collector,
+                        [prev, token, next, rightWord],
+                        UkrainianRuleCatalog.PunctSpaceBeforeId,
+                        $"{prev.Text}-{rightWord.Text}");
+                }
             }
 
             return;
@@ -165,14 +233,74 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
             return;
         }
 
+        // TYP-L15: Repeated em-dash or en-dash ("——" or "––")
+        if (token.Text is "—" or "–" &&
+            i + 1 < tokens.Count &&
+            tokens[i + 1].HasTrait(TokenTraits.AdjacentToPrevious) &&
+            tokens[i + 1].Text == token.Text)
+        {
+            ReportReplacement(collector, [token, tokens[i + 1]], UkrainianRuleCatalog.PunctDoubleHyphenId, "—");
+            return;
+        }
+
         if (token.Text == "—")
+        {
             CheckEmDashSpacing(tokens, i, token, collector);
+            return;
+        }
+
+        // TYP-L08: Asymmetric spacing around slash ("так /ні" or "так/ ні")
+        if (token.Text == "/")
+            CheckAsymmetricSlashSpacing(tokens, i, token, collector);
+    }
+
+    private void CheckAsymmetricSlashSpacing(IReadOnlyList<Token> tokens, int i, Token slash, IDiagnosticCollector collector)
+    {
+        if (i > 1 &&
+            i + 1 < tokens.Count &&
+            tokens[i - 2].Kind == TokenKind.Word &&
+            tokens[i - 1].Kind == TokenKind.Whitespace &&
+            tokens[i + 1].Kind == TokenKind.Word)
+        {
+            Token left = tokens[i - 2];
+            Token right = tokens[i + 1];
+            Token[] chunk = [left, tokens[i - 1], slash, right];
+            var span = TextSpan.FromBounds(left.Span.Start, right.Span.End);
+            ReportFixes(
+                collector,
+                chunk,
+                UkrainianRuleCatalog.PunctSpaceBeforeId,
+                [SuggestedFix.Replace(span, $"{left.Text}/{right.Text}", 0.88f), SuggestedFix.Replace(span, $"{left.Text} / {right.Text}", 0.72f)]);
+        }
+        else if (i > 0 &&
+                 i + 2 < tokens.Count &&
+                 tokens[i - 1].Kind == TokenKind.Word &&
+                 tokens[i + 1].Kind == TokenKind.Whitespace &&
+                 tokens[i + 2].Kind == TokenKind.Word)
+        {
+            Token left = tokens[i - 1];
+            Token right = tokens[i + 2];
+            Token[] chunk = [left, slash, tokens[i + 1], right];
+            var span = TextSpan.FromBounds(left.Span.Start, right.Span.End);
+            ReportFixes(
+                collector,
+                chunk,
+                UkrainianRuleCatalog.PunctSpaceBeforeId,
+                [SuggestedFix.Replace(span, $"{left.Text}/{right.Text}", 0.88f), SuggestedFix.Replace(span, $"{left.Text} / {right.Text}", 0.72f)]);
+        }
     }
 
     private void CheckEmDashSpacing(IReadOnlyList<Token> tokens, int i, Token dashToken, IDiagnosticCollector collector)
     {
         Token? prev = i > 0 ? tokens[i - 1] : null;
         Token? next = i + 1 < tokens.Count ? tokens[i + 1] : null;
+
+        // TYP-L11: Comma immediately before em-dash without space ("слово,— інше" -> "слово, — інше")
+        if (prev is { Kind: TokenKind.Punctuation, Text: "," } && dashToken.HasTrait(TokenTraits.AdjacentToPrevious))
+        {
+            ReportReplacement(collector, [prev, dashToken], UkrainianRuleCatalog.PunctMissingSpaceDashId, ", —");
+            return;
+        }
 
         bool missingBefore = prev is { Kind: TokenKind.Word };
         bool missingAfter = next is { Kind: TokenKind.Word };
@@ -251,6 +379,53 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
             }
         }
 
+        // TYP-L05: Duplicate period inside and outside closing parenthesis/quote ("(додому.)." -> "(додому).")
+        if (token.Text == "." &&
+            i + 2 < tokens.Count &&
+            tokens[i + 1].HasTrait(TokenTraits.AdjacentToPrevious) &&
+            tokens[i + 1].Text is ")" or "»" or "”" &&
+            tokens[i + 2].HasTrait(TokenTraits.AdjacentToPrevious) &&
+            tokens[i + 2].Text == ".")
+        {
+            ReportReplacement(
+                collector,
+                [token, tokens[i + 1], tokens[i + 2]],
+                UkrainianRuleCatalog.PunctDoubleId,
+                $"{tokens[i + 1].Text}.");
+            return;
+        }
+
+        // TYP-G06: Bigram-gated mobile double-space period ("Я пішов. додому" -> "Я пішов додому")
+        if (token.Text == "." &&
+            !_ngramModel.IsEmpty &&
+            i > 0 &&
+            i + 2 < tokens.Count &&
+            tokens[i - 1].Kind == TokenKind.Word &&
+            tokens[i + 1].Kind == TokenKind.Whitespace &&
+            tokens[i + 2].Kind == TokenKind.Word &&
+            tokens[i + 2].HasTrait(TokenTraits.AllLower) &&
+            !IsAbbreviationDot(tokens, i))
+        {
+            Token prevWord = tokens[i - 1];
+            Token nextWord = tokens[i + 2];
+            byte bi = _ngramModel.GetBigramScore(MurmurHash3.Hash(prevWord.NormalizedText), MurmurHash3.Hash(nextWord.NormalizedText));
+            if (bi >= 80)
+            {
+                string capitalizedNext = char.ToUpper(nextWord.Text[0], UkrainianLexer.UkCulture) + nextWord.Text[1..];
+                Token[] chunk = [prevWord, token, tokens[i + 1], nextWord];
+                var span = TextSpan.FromBounds(prevWord.Span.Start, nextWord.Span.End);
+                ReportFixes(
+                    collector,
+                    chunk,
+                    UkrainianRuleCatalog.PunctDoubleId,
+                    [
+                        SuggestedFix.Replace(span, $"{prevWord.Text} {nextWord.Text}", 0.85f),
+                        SuggestedFix.Replace(span, $"{prevWord.Text}. {capitalizedNext}", 0.70f)
+                    ],
+                    confidence: 0.85f);
+            }
+        }
+
         if (_terminalPunctuation.Contains(token.Text) && i + 1 < tokens.Count)
         {
             Token next = tokens[i + 1];
@@ -266,13 +441,46 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
                      _terminalPunctuation.Contains(next.Text) &&
                      !IsAbbreviationTerminalFollowedByComma(tokens, i, token, next))
             {
-                ReportReplacement(
-                    collector,
-                    [token, next],
-                    UkrainianRuleCatalog.PunctDoubleId,
-                    token.Text);
+                // TYP-L03: Smart comma-period collision (",." or ".,") guided by next word's casing
+                if ((token.Text == "," && next.Text == ".") || (token.Text == "." && next.Text == ","))
+                {
+                    Token? followingWord = tokens.GetNextSignificant(i + 1);
+                    string primary = followingWord.IsCapitalized() ? "." : ",";
+                    string secondary = primary == "." ? "," : ".";
+                    Token[] chunk = [token, next];
+                    var span = TextSpan.FromBounds(token.Span.Start, next.Span.End);
+                    ReportFixes(
+                        collector,
+                        chunk,
+                        UkrainianRuleCatalog.PunctDoubleId,
+                        [SuggestedFix.Replace(span, primary, 0.90f), SuggestedFix.Replace(span, secondary, 0.72f)],
+                        confidence: 0.90f);
+                }
+                else
+                {
+                    ReportReplacement(
+                        collector,
+                        [token, next],
+                        UkrainianRuleCatalog.PunctDoubleId,
+                        token.Text);
+                }
             }
         }
+    }
+
+    private bool IsAbbreviationDot(IReadOnlyList<Token> tokens, int dotIndex)
+    {
+        Token? prev = dotIndex > 0 ? tokens[dotIndex - 1] : null;
+        if (prev is not { Kind: TokenKind.Word })
+            return false;
+
+        if (prev.Text.Length == 1 && char.IsUpper(prev.Text[0]))
+            return true;
+
+        string lower = prev.NormalizedText;
+        return _segmentationProfile.StructuralAbbreviations.Contains(lower) ||
+               _segmentationProfile.TitleAbbreviations.Contains(lower) ||
+               _segmentationProfile.UnitAbbreviations.Contains(lower);
     }
 
     private bool IsAbbreviationTerminalFollowedByComma(
@@ -345,6 +553,22 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
                     $"{tokens[i - 1].Text} {token.Text}");
             }
 
+            // TYP-L04: Stray comma/period immediately inside opening bracket ("(,приклад)" -> ", (приклад)")
+            if (token.Text == "(" &&
+                i > 0 &&
+                tokens[i - 1].Kind == TokenKind.Whitespace &&
+                i + 2 < tokens.Count &&
+                tokens[i + 1].HasTrait(TokenTraits.AdjacentToPrevious) &&
+                tokens[i + 1].Text is "," or ";" &&
+                tokens[i + 2].Kind == TokenKind.Word)
+            {
+                ReportReplacement(
+                    collector,
+                    [tokens[i - 1], token, tokens[i + 1]],
+                    UkrainianRuleCatalog.PunctSpaceBeforeId,
+                    $"{tokens[i + 1].Text} (");
+            }
+
             RuleId insideRule = token.Text is "«" or "„"
                 ? UkrainianRuleCatalog.PunctSpaceInsideQuotesId
                 : UkrainianRuleCatalog.PunctSpaceInsideParenthesesId;
@@ -370,6 +594,18 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
                 : UkrainianRuleCatalog.PunctSpaceInsideParenthesesId;
 
             CheckClosingDelimiterSpacing(tokens, i, insideRule, collector);
+
+            // TYP-L06: Missing space after closing parenthesis or quote ("(приклад)текст" -> "(приклад) текст")
+            if (i + 1 < tokens.Count &&
+                tokens[i + 1].HasTrait(TokenTraits.AdjacentToPrevious) &&
+                tokens[i + 1].Kind == TokenKind.Word)
+            {
+                ReportReplacement(
+                    collector,
+                    [token, tokens[i + 1]],
+                    UkrainianRuleCatalog.PunctMissingSpaceAfterId,
+                    $"{token.Text} {tokens[i + 1].Text}");
+            }
         }
     }
 

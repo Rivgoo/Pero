@@ -1,10 +1,16 @@
+using System.Collections.Frozen;
 using System.Text;
 using Pero.Core.Diagnostics;
 using Pero.Core.Document;
+using Pero.Core.Identity;
 using Pero.Core.Pipeline;
 using Pero.Core.Text;
 using Pero.Engine.Analysis;
 using Pero.Engine.Data.Lexicon;
+using Pero.Engine.Data.Ngrams;
+using Pero.Engine.Spelling.Candidates;
+using Pero.Engine.Spelling.SymSpell;
+using Pero.Formats.Hashing;
 using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Configuration;
 using Pero.Languages.Uk_UA.Models.Morphology;
@@ -12,23 +18,61 @@ using Pero.Languages.Uk_UA.Models.Morphology;
 namespace Pero.Languages.Uk_UA.Rules.Artifacts;
 
 /// <summary>
-/// Pre-spelling detector for wrong keyboard layout (including layout-mapped boundary punctuation such as ';bnnz' -> 'життя'),
-/// mixed Cyrillic/Latin homoglyphs, OCR digit substitutions, stray symbol intrusions, and spaced-out words.
+/// Pre-spelling detector for wrong keyboard layout (EN->UK, 2-char EN preps, partial mid-word layout,
+/// chained Layout+1-edit), Russian layout intrusions with sentence-level RU-prose guard, mixed Cyrillic/Latin
+/// homoglyphs, OCR &amp; mobile top-row digits (ordinal/unit-protected), Shift-layer digit/punct slips,
+/// JCUKEN punctuation-as-letter, lookalike apostrophes, stray symbol intrusions, Latynka transliteration,
+/// and spaced-out words.
 /// </summary>
 public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
 {
+    private const int MaxRuBeamCandidates = 32;
+    private const int MaxLatynkaBeamCandidates = 128;
+
+    private static readonly FrozenSet<string> _ukrainianOrdinalAndUnitSuffixes =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "го", "ого", "му", "ому", "ми", "й", "ий", "ій", "им", "ім", "ою", "я", "ю", "ї", "м", "х", "а", "е", "є",
+            "грн", "коп", "см", "мм", "дм", "км", "кг", "мг", "г", "т", "л", "мл", "с", "сек", "хв", "год",
+            "р", "рр", "ст", "шт", "тис", "млн", "млрд", "га", "кв", "квт", "вт", "гц", "мгц", "ггц", "кб", "мб", "гб", "тб"
+        }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly (string Latin, string[] Ukrainian)[] _latynkaDigraphs =
+    [
+        ("shch", ["щ"]),
+        ("zgh", ["зг"]),
+        ("zh", ["ж", "зг"]),
+        ("kh", ["х", "кг"]),
+        ("ts", ["ц", "тс"]),
+        ("ch", ["ч", "цг"]),
+        ("sh", ["ш", "сг"]),
+        ("iu", ["ю", "іу"]),
+        ("yu", ["ю"]),
+        ("ia", ["я", "іа"]),
+        ("ya", ["я"]),
+        ("ie", ["є", "іе"]),
+        ("ye", ["є"]),
+        ("yi", ["ї", "иі", "йі"])
+    ];
+
     private readonly CompositeLexicon<UkMorphologyTag> _lexicon;
     private readonly ArtifactsProfile _profile;
+    private readonly VirtualSymSpellEngine<UkMorphologyTag>? _symSpell;
+    private readonly NgramLanguageModel _ngramModel;
 
     public OcrAndLayoutArtifactAnalyzer(
         CompositeLexicon<UkMorphologyTag> lexicon,
-        ArtifactsProfile profile)
+        ArtifactsProfile profile,
+        VirtualSymSpellEngine<UkMorphologyTag>? symSpell = null,
+        NgramLanguageModel? ngramModel = null)
     {
         ArgumentNullException.ThrowIfNull(lexicon);
         ArgumentNullException.ThrowIfNull(profile);
 
         _lexicon = lexicon;
         _profile = profile;
+        _symSpell = symSpell;
+        _ngramModel = ngramModel ?? NgramLanguageModel.Empty(LanguageCode.UkUa);
     }
 
     public override string Name => "OcrAndLayoutArtifacts";
@@ -37,21 +81,26 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
     public override IReadOnlyCollection<RuleDescriptor> SupportedRules { get; } =
     [
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactWrongLayoutId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactRussianLayoutId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactHomoglyphId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactOcrDigitId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactStraySymbolId),
-        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactSpacedWordId)
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactSpacedWordId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.ArtifactTransliterationId)
     ];
 
     protected override void Execute(Sentence sentence, IAnalysisContext context, IDiagnosticCollector collector)
     {
         IReadOnlyList<Token> tokens = sentence.Tokens;
-        bool sentenceHasCyrillic = HasCyrillicContext(tokens);
+        SentenceScriptContext scriptCtx = InspectSentenceScript(tokens);
         int skipUntilIndex = -1;
 
         for (int i = 0; i < tokens.Count; i++)
         {
             if (i <= skipUntilIndex)
+                continue;
+
+            if (collector.IsSpanClaimed(tokens[i].Span))
                 continue;
 
             int spacedConsumed = TryCheckSpacedWord(tokens, i, collector);
@@ -65,7 +114,7 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
             while (endIndex + 1 < tokens.Count && tokens[endIndex + 1].HasTrait(TokenTraits.AdjacentToPrevious))
                 endIndex++;
 
-            CheckChunkRange(tokens, i, endIndex, sentenceHasCyrillic, context, collector);
+            CheckChunkRange(tokens, i, endIndex, in scriptCtx, context, collector);
             skipUntilIndex = endIndex;
         }
     }
@@ -97,7 +146,7 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
             return 0;
 
         string candidate = sb.ToString();
-        string lowerCandidate = candidate.ToLower(UkrainianLexer.UkCulture);
+        string lowerCandidate = UkrainianWordNormalizer.NormalizeForLexicon(candidate.ToLower(UkrainianLexer.UkCulture));
         if (!_lexicon.Contains(lowerCandidate.AsSpan()))
             return 0;
 
@@ -118,10 +167,18 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         IReadOnlyList<Token> tokens,
         int startIndex,
         int endIndex,
-        bool sentenceHasCyrillic,
+        in SentenceScriptContext scriptCtx,
         IAnalysisContext context,
         IDiagnosticCollector collector)
     {
+        // Check Shift-held-too-long before numbers ("!00" -> "100", TYP-J05)
+        if (TryHandleShiftPunctOnNumber(tokens, startIndex, endIndex, collector))
+            return;
+
+        // Check EN-layout punctuation right after Cyrillic word ("Як справи&" -> "Як справи?", TYP-J12/J15/J16)
+        if (TryHandleEnPunctAfterCyrillicWord(tokens, startIndex, endIndex, collector))
+            return;
+
         int coreStart = startIndex;
         while (coreStart <= endIndex && IsBoundaryToken(tokens[coreStart]))
             coreStart++;
@@ -139,26 +196,31 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         if (coreTokens.Length == 1 && coreTokens[0].Kind == TokenKind.ProtectedEntity)
             return;
 
-        if (originalText.Length >= 2 &&
-            _lexicon.IsKnownWord(
-                originalText.ToLower(UkrainianLexer.UkCulture).AsSpan(),
-                context.UserLexicon,
-                context.Profile.SessionIgnoredWords))
+        if (originalText.Length >= 2)
         {
-            return;
+            string lookupForm = UkrainianWordNormalizer.NormalizeForLexicon(originalText.ToLower(UkrainianLexer.UkCulture));
+            if (_lexicon.IsKnownWord(lookupForm.AsSpan(), context.UserLexicon, context.Profile.SessionIgnoredWords))
+                return;
         }
 
         var span = TextSpan.FromBounds(coreTokens[0].Span.Start, coreTokens[^1].Span.End);
+        (ulong prevHash, ulong nextHash) = ResolveContextNeighborHashes(tokens, coreStart, coreEnd);
 
+        // 1. Shift-release failure at end of known Cyrillic word ("Що7" -> "Що?", "Так1" -> "Так!", TYP-J04)
+        if (TryHandleShiftDigitAfterCyrillicWord(coreTokens, span, collector))
+            return;
+
+        // 2. Wrong keyboard layout EN->UK (exact, 2-char prep, chained +1-edit)
         if (originalText.Length >= 2 &&
-            TryHandleWrongLayout(coreTokens, originalText, span, sentenceHasCyrillic, collector))
+            TryHandleWrongLayout(coreTokens, originalText, span, in scriptCtx, collector))
         {
             return;
         }
 
+        // 3. Expanded boundary layout (";bnnz" -> "життя")
         if ((coreStart > startIndex || coreEnd < endIndex) &&
             !_profile.LatinExclusionWords.Contains(originalText) &&
-            TryHandleExpandedLayout(tokens, startIndex, endIndex, coreStart, coreEnd, sentenceHasCyrillic, context, collector))
+            TryHandleExpandedLayout(tokens, startIndex, endIndex, coreStart, coreEnd, in scriptCtx, context, collector))
         {
             return;
         }
@@ -166,13 +228,120 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         if (originalText.Length < 2)
             return;
 
-        if (TryHandleHomoglyphs(coreTokens, originalText, span, collector))
+        // 4. Russian-layout character intrusion (ы, э, ъ, ё) with sentence-level RU-prose guard (TYP-F04, TYP-H10)
+        if (!scriptCtx.IsRussianProseSentence &&
+            TryHandleRussianLayoutIntrusion(coreTokens, originalText, span, prevHash, nextHash, collector))
+        {
+            return;
+        }
+
+        // 5. Mixed Cyrillic/Latin homoglyphs & partial mid-word layout switches (TYP-F05, TYP-F03)
+        if (TryHandleHomoglyphsOrPartialLayout(coreTokens, originalText, span, collector))
             return;
 
-        if (TryHandleOcrDigits(coreTokens, originalText, span, collector))
+        // 6. OCR digits & mobile top-row long-press digit intrusions (TYP-F06, TYP-A23, TYP-K07)
+        if (TryHandleOcrOrMobileDigits(coreTokens, originalText, span, collector))
             return;
 
-        TryHandleStrayIntrusion(coreTokens, originalText, span, collector);
+        // 7. JCUKEN punctuation-as-letter, lookalike apostrophe & stray mid-word symbol (TYP-E06, E07, E10, J03)
+        if (TryHandlePunctAsLetterOrStrayIntrusion(coreTokens, originalText, span, prevHash, nextHash, collector))
+            return;
+
+        // 8. Latynka phonetic transliteration inside Cyrillic-dominant sentence (TYP-M14)
+        if (scriptCtx.CyrillicWordCount >= 2)
+            TryHandleLatynkaTransliteration(coreTokens, originalText, span, prevHash, nextHash, collector);
+    }
+
+    private bool TryHandleShiftPunctOnNumber(
+        IReadOnlyList<Token> tokens,
+        int startIndex,
+        int endIndex,
+        IDiagnosticCollector collector)
+    {
+        if (endIndex - startIndex != 1)
+            return false;
+
+        Token first = tokens[startIndex];
+        Token second = tokens[endIndex];
+        if (first.Kind is not TokenKind.Punctuation and not TokenKind.Symbol ||
+            second.Kind != TokenKind.Number ||
+            first.Text.Length != 1)
+        {
+            return false;
+        }
+
+        if (!_profile.ShiftPunctToDigitMap.TryGetValue(first.Text[0], out char digit))
+            return false;
+
+        Token[] chunk = [first, second];
+        var span = TextSpan.FromBounds(first.Span.Start, second.Span.End);
+        ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactOcrDigitId, $"{digit}{second.Text}", confidence: 0.88f);
+        collector.ClaimSpan(span);
+        return true;
+    }
+
+    private bool TryHandleEnPunctAfterCyrillicWord(
+        IReadOnlyList<Token> tokens,
+        int startIndex,
+        int endIndex,
+        IDiagnosticCollector collector)
+    {
+        if (endIndex - startIndex != 1)
+            return false;
+
+        Token first = tokens[startIndex];
+        Token second = tokens[endIndex];
+        if (first.Kind != TokenKind.Word ||
+            !first.HasTrait(TokenTraits.ContainsCyrillic) ||
+            second.Kind is not TokenKind.Symbol and not TokenKind.Punctuation ||
+            second.Text.Length != 1)
+        {
+            return false;
+        }
+
+        string? ukPunct = second.Text[0] switch
+        {
+            '&' => "?",
+            '^' => ":",
+            '$' => ";",
+            _ => null
+        };
+
+        if (ukPunct is null)
+            return false;
+
+        Token[] chunk = [first, second];
+        var span = TextSpan.FromBounds(first.Span.Start, second.Span.End);
+        ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactWrongLayoutId, $"{first.Text}{ukPunct}", confidence: 0.90f);
+        collector.ClaimSpan(span);
+        return true;
+    }
+
+    private bool TryHandleShiftDigitAfterCyrillicWord(
+        Token[] chunk,
+        TextSpan span,
+        IDiagnosticCollector collector)
+    {
+        if (chunk.Length != 2 ||
+            chunk[0].Kind != TokenKind.Word ||
+            !chunk[0].HasTrait(TokenTraits.ContainsCyrillic) ||
+            chunk[0].Text.Length < 2 ||
+            chunk[1].Kind != TokenKind.Number ||
+            chunk[1].Text.Length != 1)
+        {
+            return false;
+        }
+
+        if (!_profile.ShiftDigitToPunctMap.TryGetValue(chunk[1].Text[0], out char punct))
+            return false;
+
+        string wordLookup = UkrainianWordNormalizer.NormalizeForLexicon(chunk[0].NormalizedText);
+        if (!_lexicon.Contains(wordLookup.AsSpan()))
+            return false;
+
+        ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactWrongLayoutId, $"{chunk[0].Text}{punct}", confidence: 0.88f);
+        collector.ClaimSpan(span);
+        return true;
     }
 
     private bool TryHandleExpandedLayout(
@@ -181,7 +350,7 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         int endIndex,
         int coreStart,
         int coreEnd,
-        bool sentenceHasCyrillic,
+        in SentenceScriptContext scriptCtx,
         IAnalysisContext context,
         IDiagnosticCollector collector)
     {
@@ -197,19 +366,19 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
             return false;
 
         if (leftLimit < coreStart &&
-            TryMatchLayoutRange(tokens, leftLimit, coreEnd, sentenceHasCyrillic, context, collector))
+            TryMatchLayoutRange(tokens, leftLimit, coreEnd, in scriptCtx, context, collector))
         {
             return true;
         }
 
         if (rightLimit > coreEnd &&
-            TryMatchLayoutRange(tokens, coreStart, rightLimit, sentenceHasCyrillic, context, collector))
+            TryMatchLayoutRange(tokens, coreStart, rightLimit, in scriptCtx, context, collector))
         {
             return true;
         }
 
         if (leftLimit < coreStart && rightLimit > coreEnd &&
-            TryMatchLayoutRange(tokens, leftLimit, rightLimit, sentenceHasCyrillic, context, collector))
+            TryMatchLayoutRange(tokens, leftLimit, rightLimit, in scriptCtx, context, collector))
         {
             return true;
         }
@@ -221,7 +390,7 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         IReadOnlyList<Token> tokens,
         int fromIndex,
         int toIndex,
-        bool sentenceHasCyrillic,
+        in SentenceScriptContext scriptCtx,
         IAnalysisContext context,
         IDiagnosticCollector collector)
     {
@@ -231,45 +400,134 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         if (expandedText.Length < 2)
             return false;
 
-        if (_lexicon.IsKnownWord(
-                expandedText.ToLower(UkrainianLexer.UkCulture).AsSpan(),
-                context.UserLexicon,
-                context.Profile.SessionIgnoredWords))
-        {
+        string lookupForm = UkrainianWordNormalizer.NormalizeForLexicon(expandedText.ToLower(UkrainianLexer.UkCulture));
+        if (_lexicon.IsKnownWord(lookupForm.AsSpan(), context.UserLexicon, context.Profile.SessionIgnoredWords))
             return false;
-        }
 
         var span = TextSpan.FromBounds(expandedTokens[0].Span.Start, expandedTokens[^1].Span.End);
-        return TryHandleWrongLayout(expandedTokens, expandedText, span, sentenceHasCyrillic, collector);
+        return TryHandleWrongLayout(expandedTokens, expandedText, span, in scriptCtx, collector);
     }
 
     private bool TryHandleWrongLayout(
         Token[] chunk,
         string originalText,
         TextSpan span,
-        bool sentenceHasCyrillic,
+        in SentenceScriptContext scriptCtx,
         IDiagnosticCollector collector)
     {
         if (!IsEntirelyLatinLayout(originalText) || _profile.LatinExclusionWords.Contains(originalText))
             return false;
 
+        string mapped = MapLayout(originalText);
+        string mappedLower = UkrainianWordNormalizer.NormalizeForLexicon(mapped.ToLower(UkrainianLexer.UkCulture));
+
+        // TYP-J10: 2-letter EN-layout preposition/particle inside Cyrillic sentence ("yt" -> "не", "yf" -> "на")
+        if (originalText.Length == 2 &&
+            scriptCtx.CyrillicWordCount >= 2 &&
+            _profile.TwoLetterLayoutTargets.Contains(mappedLower))
+        {
+            ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactWrongLayoutId, MatchCapitalization(mappedLower, originalText), confidence: 0.92f);
+            collector.ClaimSpan(span);
+            return true;
+        }
+
         bool meetsLength = originalText.Length >= _profile.MinUnconditionalLayoutLength ||
-                           (originalText.Length >= _profile.MinContextualLayoutLength && sentenceHasCyrillic);
+                           (originalText.Length >= _profile.MinContextualLayoutLength && scriptCtx.HasCyrillic);
 
         if (!meetsLength)
             return false;
 
-        string mapped = MapLayout(originalText);
-        string mappedLower = mapped.ToLower(UkrainianLexer.UkCulture);
-        if (!_lexicon.Contains(mappedLower.AsSpan()))
-            return false;
+        if (_lexicon.Contains(mappedLower.AsSpan()))
+        {
+            ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactWrongLayoutId, mapped, confidence: 0.95f);
+            collector.ClaimSpan(span);
+            return true;
+        }
 
-        ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactWrongLayoutId, mapped, confidence: 0.95f);
-        collector.ClaimSpan(span);
-        return true;
+        // TYP-H08: Wrong layout + 1-edit typo ("ghbdns" -> "привті" -> "привіт")
+        if (_symSpell is not null &&
+            scriptCtx.HasCyrillic &&
+            originalText.Length >= 5 &&
+            !UkrainianWordNormalizer.ContainsNonUkrainianChars(mappedLower.AsSpan()))
+        {
+            IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> fixes = _symSpell.GetCandidates(mappedLower);
+            if (fixes.Count > 0 && fixes[0].EditDistance <= 0.45f && fixes[0].Frequency >= 12)
+            {
+                string suggestion = MatchCapitalization(fixes[0].Word, originalText);
+                ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactWrongLayoutId, suggestion, confidence: 0.88f);
+                collector.ClaimSpan(span);
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    private bool TryHandleHomoglyphs(
+    private bool TryHandleRussianLayoutIntrusion(
+        Token[] chunk,
+        string originalText,
+        TextSpan span,
+        ulong prevHash,
+        ulong nextHash,
+        IDiagnosticCollector collector)
+    {
+        if (_profile.RuToUkMap.Count == 0)
+            return false;
+
+        string lowered = UkrainianWordNormalizer.NormalizeForLexicon(originalText.ToLower(UkrainianLexer.UkCulture));
+        bool hasRuChar = false;
+        for (int i = 0; i < lowered.Length; i++)
+        {
+            if (_profile.RuToUkMap.ContainsKey(lowered[i]))
+            {
+                hasRuChar = true;
+                break;
+            }
+        }
+
+        if (!hasRuChar)
+            return false;
+
+        var beams = new List<string>(8) { string.Empty };
+        for (int i = 0; i < lowered.Length; i++)
+        {
+            char c = lowered[i];
+            if (_profile.RuToUkMap.TryGetValue(c, out string[]? replacements))
+                beams = ExpandBeams(beams, replacements, MaxRuBeamCandidates);
+            else
+            {
+                for (int b = 0; b < beams.Count; b++)
+                    beams[b] += c;
+            }
+        }
+
+        string? bestExact = SelectBestLexiconCandidate(beams, prevHash, nextHash);
+        if (bestExact is not null)
+        {
+            ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactRussianLayoutId, MatchCapitalization(bestExact, originalText), confidence: 0.94f);
+            collector.ClaimSpan(span);
+            return true;
+        }
+
+        // TYP-H10: Russian layout char + orthographic typo ("росспысати" -> "розписати")
+        if (_symSpell is not null && beams.Count > 0)
+        {
+            for (int b = 0; b < Math.Min(beams.Count, 3); b++)
+            {
+                IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> fixes = _symSpell.GetCandidates(beams[b]);
+                if (fixes.Count > 0 && fixes[0].EditDistance <= 0.65f)
+                {
+                    ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactRussianLayoutId, MatchCapitalization(fixes[0].Word, originalText), confidence: 0.86f);
+                    collector.ClaimSpan(span);
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryHandleHomoglyphsOrPartialLayout(
         Token[] chunk,
         string originalText,
         TextSpan span,
@@ -278,20 +536,33 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         if (!HasMixedScripts(originalText))
             return false;
 
-        if (!TryMapHomoglyphs(originalText, out string mapped))
-            return false;
+        if (TryMapHomoglyphs(originalText, out string mapped))
+        {
+            string mappedLower = UkrainianWordNormalizer.NormalizeForLexicon(mapped.ToLower(UkrainianLexer.UkCulture));
+            if (_lexicon.Contains(mappedLower.AsSpan()))
+            {
+                string suggestion = MatchCapitalization(mapped, originalText);
+                ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactHomoglyphId, suggestion, confidence: 0.95f);
+                collector.ClaimSpan(span);
+                return true;
+            }
+        }
 
-        string mappedLower = mapped.ToLower(UkrainianLexer.UkCulture);
-        if (!_lexicon.Contains(mappedLower.AsSpan()))
-            return false;
+        // TYP-F03: Partial mid-word layout switch ("ghbвіт" -> "привіт")
+        string partialMapped = MapLayout(originalText);
+        string partialLower = UkrainianWordNormalizer.NormalizeForLexicon(partialMapped.ToLower(UkrainianLexer.UkCulture));
+        if (_lexicon.Contains(partialLower.AsSpan()))
+        {
+            string suggestion = MatchCapitalization(partialLower, originalText);
+            ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactWrongLayoutId, suggestion, confidence: 0.92f);
+            collector.ClaimSpan(span);
+            return true;
+        }
 
-        string suggestion = MatchCapitalization(mapped, originalText);
-        ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactHomoglyphId, suggestion, confidence: 0.95f);
-        collector.ClaimSpan(span);
-        return true;
+        return false;
     }
 
-    private bool TryHandleOcrDigits(
+    private bool TryHandleOcrOrMobileDigits(
         Token[] chunk,
         string originalText,
         TextSpan span,
@@ -311,24 +582,89 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         if (!hasLetters || !hasNumbers)
             return false;
 
-        if (!TryMapOcrDigits(originalText, out string mapped))
-            return false;
+        // Protect Ukrainian ordinals ("5го", "5ого", "1й") and number+unit ("100грн", "4K", "16px") for NumberAndUnitAnalyzer
+        if (chunk.Length == 2 &&
+            chunk[0].Kind == TokenKind.Number &&
+            chunk[1].Kind == TokenKind.Word)
+        {
+            if (!chunk[1].HasTrait(TokenTraits.ContainsCyrillic) ||
+                _ukrainianOrdinalAndUnitSuffixes.Contains(chunk[1].NormalizedText))
+            {
+                return false;
+            }
+        }
 
-        string suggestion = MatchCapitalization(mapped, originalText);
-        ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactOcrDigitId, suggestion, confidence: 0.90f);
-        collector.ClaimSpan(span);
-        return true;
+        if (TryMapOcrDigits(originalText, out string mapped))
+        {
+            string suggestion = MatchCapitalization(mapped, originalText);
+            ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactOcrDigitId, suggestion, confidence: 0.90f);
+            collector.ClaimSpan(span);
+            return true;
+        }
+
+        // TYP-A23 / TYP-K07: Mobile long-press / top-row overshoot digit inside Cyrillic word ("у4раїна" -> "україна")
+        if (TryMapMobileTopRowDigit(originalText, out string mobileMapped))
+        {
+            string suggestion = MatchCapitalization(mobileMapped, originalText);
+            ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactOcrDigitId, suggestion, confidence: 0.88f);
+            collector.ClaimSpan(span);
+            return true;
+        }
+
+        return false;
     }
 
-    private void TryHandleStrayIntrusion(
+    private bool TryHandlePunctAsLetterOrStrayIntrusion(
         Token[] chunk,
         string originalText,
         TextSpan span,
+        ulong prevHash,
+        ulong nextHash,
         IDiagnosticCollector collector)
     {
         if (chunk.Length < 3 || chunk[0].Kind != TokenKind.Word || chunk[^1].Kind != TokenKind.Word)
-            return;
+            return false;
 
+        // Guard: Never hijack "Слово,слово" (MissingSpaceAfter) when both sides are known words >= 3 chars
+        if (chunk.Length == 3 &&
+            chunk[1].Text is "," or "." or ";" or ":" &&
+            chunk[0].Text.Length >= 3 &&
+            chunk[2].Text.Length >= 3 &&
+            _lexicon.Contains(UkrainianWordNormalizer.NormalizeForLexicon(chunk[0].NormalizedText).AsSpan()) &&
+            _lexicon.Contains(UkrainianWordNormalizer.NormalizeForLexicon(chunk[2].NormalizedText).AsSpan()))
+        {
+            return false;
+        }
+
+        // 1. TYP-E10: Lookalike apostrophe (` / ´ / ") inside word ("м`яч" -> "м'яч", "комп\"ютер" -> "комп'ютер")
+        if (chunk.Length == 3 && chunk[1].Text is "`" or "´" or "\"")
+        {
+            string withApostrophe = $"{chunk[0].NormalizedText}'{chunk[2].NormalizedText}";
+            if (_lexicon.Contains(UkrainianWordNormalizer.NormalizeForLexicon(withApostrophe).AsSpan()))
+            {
+                string suggestion = MatchCapitalization(withApostrophe, originalText);
+                ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactStraySymbolId, suggestion, confidence: 0.94f);
+                collector.ClaimSpan(span);
+                return true;
+            }
+        }
+
+        // 2. TYP-E06: Direct JCUKEN punct-as-letter (",->б", ".->ю", ";->ж", "'->є", "[->х", "]->ї")
+        if (chunk.Length == 3 &&
+            chunk[1].Text.Length == 1 &&
+            _profile.JcukenPunctToCharMap.TryGetValue(chunk[1].Text[0], out char jcukenChar))
+        {
+            string replaced = $"{chunk[0].NormalizedText}{jcukenChar}{chunk[2].NormalizedText}";
+            if (_lexicon.Contains(UkrainianWordNormalizer.NormalizeForLexicon(replaced).AsSpan()))
+            {
+                string suggestion = MatchCapitalization(replaced, originalText);
+                ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactStraySymbolId, suggestion, confidence: 0.92f);
+                collector.ClaimSpan(span);
+                return true;
+            }
+        }
+
+        // 3. TYP-E07 / TYP-J03: Delete stray mid-word symbol ("при@віт" -> "привіт", "прив≤т" -> "привіт")
         var sb = new StringBuilder(originalText.Length);
         for (int i = 0; i < chunk.Length; i++)
         {
@@ -337,15 +673,243 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         }
 
         string cleaned = sb.ToString();
-        if (cleaned.Length <= 2 || cleaned.Length >= originalText.Length)
-            return;
+        if (cleaned.Length > 2 && cleaned.Length < originalText.Length)
+        {
+            string normalizedClean = UkrainianWordNormalizer.NormalizeForLexicon(cleaned.ToLower(UkrainianLexer.UkCulture));
+            if (_lexicon.Contains(normalizedClean.AsSpan()))
+            {
+                string suggestion = MatchCapitalization(cleaned, originalText);
+                ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactStraySymbolId, suggestion, confidence: 0.88f);
+                collector.ClaimSpan(span);
+                return true;
+            }
+        }
 
-        if (!_lexicon.Contains(cleaned.ToLower(UkrainianLexer.UkCulture).AsSpan()))
-            return;
+        // 4. TYP-E06 / TYP-H17: Context-ranked single-position alphabet substitution ("прив,т" -> "привіт" over "приват")
+        if (chunk.Length == 3 &&
+            chunk[1].Text.Length == 1 &&
+            chunk[0].HasTrait(TokenTraits.ContainsCyrillic) &&
+            chunk[2].HasTrait(TokenTraits.ContainsCyrillic) &&
+            _symSpell is not null)
+        {
+            string left = UkrainianWordNormalizer.NormalizeForLexicon(chunk[0].NormalizedText);
+            string right = UkrainianWordNormalizer.NormalizeForLexicon(chunk[2].NormalizedText);
+            IReadOnlyList<char> alphabet = _symSpell.PenaltyMatrix.Alphabet;
+            Span<char> probe = stackalloc char[left.Length + 1 + right.Length];
+            left.AsSpan().CopyTo(probe);
+            right.AsSpan().CopyTo(probe[(left.Length + 1)..]);
 
-        string suggestion = MatchCapitalization(cleaned, originalText);
-        ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactStraySymbolId, suggestion, confidence: 0.85f);
-        collector.ClaimSpan(span);
+            var hits = new List<string>(4);
+            for (int a = 0; a < alphabet.Count; a++)
+            {
+                probe[left.Length] = alphabet[a];
+                if (_lexicon.Contains(probe))
+                    hits.Add(probe.ToString());
+            }
+
+            string? bestHit = SelectBestLexiconCandidate(hits, prevHash, nextHash);
+            if (bestHit is not null)
+            {
+                string suggestion = MatchCapitalization(bestHit, originalText);
+                ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactStraySymbolId, suggestion, confidence: 0.88f);
+                collector.ClaimSpan(span);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void TryHandleLatynkaTransliteration(
+        Token[] chunk,
+        string originalText,
+        TextSpan span,
+        ulong prevHash,
+        ulong nextHash,
+        IDiagnosticCollector collector)
+    {
+        if (originalText.Length < 4 ||
+            originalText.Length > 28 ||
+            !IsEntirelyLatinLetters(originalText) ||
+            _profile.LatinExclusionWords.Contains(originalText))
+        {
+            return;
+        }
+
+        string lower = originalText.ToLowerInvariant();
+        var beams = new List<string>(16) { string.Empty };
+        int pos = 0;
+
+        while (pos < lower.Length)
+        {
+            bool matchedDigraph = false;
+            for (int d = 0; d < _latynkaDigraphs.Length; d++)
+            {
+                (string lat, string[] ukOptions) = _latynkaDigraphs[d];
+                if (lower.AsSpan(pos).StartsWith(lat.AsSpan(), StringComparison.Ordinal))
+                {
+                    beams = ExpandBeams(beams, ukOptions, MaxLatynkaBeamCandidates);
+                    pos += lat.Length;
+                    matchedDigraph = true;
+                    break;
+                }
+            }
+
+            if (matchedDigraph)
+                continue;
+
+            string[]? singleOptions = MapLatynkaChar(lower[pos]);
+            if (singleOptions is null)
+                return;
+
+            beams = ExpandBeams(beams, singleOptions, MaxLatynkaBeamCandidates);
+            pos++;
+        }
+
+        string? best = SelectBestLexiconCandidate(beams, prevHash, nextHash);
+        if (best is not null)
+        {
+            string suggestion = MatchCapitalization(best, originalText);
+            ReportReplacement(collector, chunk, UkrainianRuleCatalog.ArtifactTransliterationId, suggestion, confidence: 0.88f);
+            collector.ClaimSpan(span);
+        }
+    }
+
+    private string? SelectBestLexiconCandidate(List<string> candidates, ulong prevHash, ulong nextHash)
+    {
+        string? bestWord = null;
+        int bestScore = int.MinValue;
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            string cand = candidates[i];
+            if (!_lexicon.TryGetFrequencyAndTags(cand.AsSpan(), out byte freq, out UkMorphologyTag[] tags))
+                continue;
+
+            int penalty = ComputeLexicalPenalty(tags);
+            int ngramBonus = 0;
+
+            if (!_ngramModel.IsEmpty)
+            {
+                ulong candHash = MurmurHash3.Hash(cand);
+                if (prevHash != 0UL)
+                    ngramBonus += _ngramModel.GetBigramScore(prevHash, candHash) * 4;
+                if (nextHash != 0UL)
+                    ngramBonus += _ngramModel.GetBigramScore(candHash, nextHash) * 4;
+                if (prevHash != 0UL && nextHash != 0UL)
+                    ngramBonus += _ngramModel.GetTrigramScore(prevHash, candHash, nextHash) * 6;
+            }
+
+            int score = ngramBonus + (freq * 3) - penalty;
+            if (bestWord is null || score > bestScore)
+            {
+                bestScore = score;
+                bestWord = cand;
+            }
+        }
+
+        return bestWord;
+    }
+
+    private static int ComputeLexicalPenalty(UkMorphologyTag[] tags)
+    {
+        if (tags.Length == 0)
+            return 0;
+
+        int minPenalty = int.MaxValue;
+        for (int i = 0; i < tags.Length; i++)
+        {
+            GrammarFeatures f = tags[i].Features;
+            int p = (f & (GrammarFeatures.Bad | GrammarFeatures.Vulgar | GrammarFeatures.Obscene)) != 0
+                ? 250
+                : (f & (GrammarFeatures.Archaic | GrammarFeatures.Substandard | GrammarFeatures.Slang)) != 0
+                    ? 80
+                    : (f & (GrammarFeatures.Rare | GrammarFeatures.Alternative)) != 0
+                        ? 30
+                        : 0;
+
+            if (p < minPenalty)
+                minPenalty = p;
+        }
+
+        return minPenalty == int.MaxValue ? 0 : minPenalty;
+    }
+
+    private static (ulong PrevHash, ulong NextHash) ResolveContextNeighborHashes(
+        IReadOnlyList<Token> tokens,
+        int coreStart,
+        int coreEnd)
+    {
+        ulong prevHash = 0UL;
+        for (int i = coreStart - 1; i >= 0; i--)
+        {
+            if (tokens[i].IsWhitespaceOrNewLine)
+                continue;
+
+            if (tokens[i].Kind == TokenKind.Word)
+                prevHash = MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(tokens[i].NormalizedText));
+            break;
+        }
+
+        ulong nextHash = 0UL;
+        for (int i = coreEnd + 1; i < tokens.Count; i++)
+        {
+            if (tokens[i].IsWhitespaceOrNewLine)
+                continue;
+
+            if (tokens[i].Kind == TokenKind.Word)
+                nextHash = MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(tokens[i].NormalizedText));
+            break;
+        }
+
+        return (prevHash, nextHash);
+    }
+
+    private bool TryMapMobileTopRowDigit(string text, out string result)
+    {
+        result = string.Empty;
+        if (_profile.MobileTopRowDigitMap.Count == 0 || text.Length < 4)
+            return false;
+
+        int digitIdx = -1;
+        int digitCount = 0;
+        bool hasCyrillic = false;
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsDigit(text[i]))
+            {
+                digitIdx = i;
+                digitCount++;
+            }
+            else if (IsCyrillic(text[i]))
+            {
+                hasCyrillic = true;
+            }
+        }
+
+        // Mobile long-press digit popup inside a word requires interior digit (digitIdx > 0) so leading ordinals ("5го", "5ого") are never hijacked
+        if (!hasCyrillic || digitCount != 1 || digitIdx <= 0)
+            return false;
+
+        if (!_profile.MobileTopRowDigitMap.TryGetValue(text[digitIdx], out char[]? replacements))
+            return false;
+
+        string lower = text.ToLower(UkrainianLexer.UkCulture);
+        Span<char> buffer = stackalloc char[lower.Length];
+        lower.AsSpan().CopyTo(buffer);
+
+        for (int r = 0; r < replacements.Length; r++)
+        {
+            buffer[digitIdx] = replacements[r];
+            if (_lexicon.Contains(buffer))
+            {
+                result = buffer.ToString();
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool TryMapOcrDigits(string text, out string result)
@@ -373,7 +937,8 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         string candidate = sb.ToString();
         if (!candidate.Contains('1'))
         {
-            if (_lexicon.Contains(candidate.ToLower(UkrainianLexer.UkCulture).AsSpan()))
+            string lookup = UkrainianWordNormalizer.NormalizeForLexicon(candidate.ToLower(UkrainianLexer.UkCulture));
+            if (_lexicon.Contains(lookup.AsSpan()))
             {
                 result = candidate;
                 return true;
@@ -385,7 +950,8 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         for (int i = 0; i < _profile.AmbiguousOneReplacements.Count; i++)
         {
             string replaced = candidate.Replace('1', _profile.AmbiguousOneReplacements[i]);
-            if (_lexicon.Contains(replaced.ToLower(UkrainianLexer.UkCulture).AsSpan()))
+            string lookup = UkrainianWordNormalizer.NormalizeForLexicon(replaced.ToLower(UkrainianLexer.UkCulture));
+            if (_lexicon.Contains(lookup.AsSpan()))
             {
                 result = replaced;
                 return true;
@@ -393,6 +959,33 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         }
 
         return false;
+    }
+
+    private SentenceScriptContext InspectSentenceScript(IReadOnlyList<Token> tokens)
+    {
+        int cyrillicWords = 0;
+        int totalWords = 0;
+        int russianSignalWords = 0;
+
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            Token tok = tokens[i];
+            if (tok.Kind != TokenKind.Word)
+                continue;
+
+            totalWords++;
+            if (tok.HasTrait(TokenTraits.ContainsCyrillic))
+                cyrillicWords++;
+
+            if (tok.HasTrait(TokenTraits.ContainsRussianOnlyCyrillic) ||
+                _profile.RuSentenceGuardWords.Contains(tok.NormalizedText))
+            {
+                russianSignalWords++;
+            }
+        }
+
+        bool isRussianProse = russianSignalWords >= 3 && (russianSignalWords * 2) >= totalWords;
+        return new SentenceScriptContext(cyrillicWords > 0, cyrillicWords, isRussianProse);
     }
 
     private string MapLayout(string text)
@@ -437,6 +1030,46 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         return true;
     }
 
+    private static List<string> ExpandBeams(List<string> beams, string[] options, int maxBeams)
+    {
+        var next = new List<string>(Math.Min(maxBeams, beams.Count * options.Length));
+        for (int b = 0; b < beams.Count && next.Count < maxBeams; b++)
+        {
+            for (int o = 0; o < options.Length && next.Count < maxBeams; o++)
+                next.Add(beams[b] + options[o]);
+        }
+
+        return next;
+    }
+
+    private static string[]? MapLatynkaChar(char c) => c switch
+    {
+        'a' => ["а"],
+        'b' => ["б"],
+        'v' => ["в"],
+        'g' => ["г", "ґ"],
+        'h' => ["г", "х"],
+        'd' => ["д"],
+        'e' => ["е", "є"],
+        'z' => ["з"],
+        'i' => ["і", "и"],
+        'y' => ["и", "й"],
+        'j' => ["й"],
+        'k' => ["к"],
+        'l' => ["л"],
+        'm' => ["м"],
+        'n' => ["н"],
+        'o' => ["о"],
+        'p' => ["п"],
+        'r' => ["р"],
+        's' => ["с"],
+        't' => ["т"],
+        'u' => ["у"],
+        'f' => ["ф"],
+        'c' => ["ц", "к"],
+        _ => null
+    };
+
     private bool IsLayoutMappedBoundaryToken(Token token) =>
         token.Kind == TokenKind.Punctuation &&
         token.Text.Length == 1 &&
@@ -468,17 +1101,6 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         token.Kind is not TokenKind.Word and not TokenKind.Number &&
         token.Text is not ("'" or "’" or "ʼ");
 
-    private static bool HasCyrillicContext(IReadOnlyList<Token> tokens)
-    {
-        for (int i = 0; i < tokens.Count; i++)
-        {
-            if (tokens[i].HasTrait(TokenTraits.ContainsCyrillic))
-                return true;
-        }
-
-        return false;
-    }
-
     private static bool IsEntirelyLatinLayout(string text)
     {
         bool hasLatinLetters = false;
@@ -494,6 +1116,17 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
         }
 
         return hasLatinLetters;
+    }
+
+    private static bool IsEntirelyLatinLetters(string text)
+    {
+        foreach (char c in text)
+        {
+            if (!IsLatin(c))
+                return false;
+        }
+
+        return text.Length > 0;
     }
 
     private static bool HasMixedScripts(string text)
@@ -549,4 +1182,9 @@ public sealed class OcrAndLayoutArtifactAnalyzer : BaseSentenceAnalyzer
 
     private static bool IsLatin(char c) =>
         c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
+
+    private readonly record struct SentenceScriptContext(
+        bool HasCyrillic,
+        int CyrillicWordCount,
+        bool IsRussianProseSentence);
 }

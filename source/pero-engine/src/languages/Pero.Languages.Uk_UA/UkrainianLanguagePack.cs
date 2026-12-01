@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -10,6 +11,7 @@ using Pero.Core.Observability;
 using Pero.Core.Pipeline;
 using Pero.Core.Resources;
 using Pero.Engine.Arbitration;
+using Pero.Engine.Data.Anagrams;
 using Pero.Engine.Data.Fst;
 using Pero.Engine.Data.Lexicon;
 using Pero.Engine.Data.Ngrams;
@@ -19,9 +21,11 @@ using Pero.Engine.Pipeline;
 using Pero.Engine.PreTokenization;
 using Pero.Engine.Resources;
 using Pero.Engine.Runtime;
+using Pero.Engine.Spelling.Classification;
 using Pero.Engine.Spelling.Fuzzy;
 using Pero.Engine.Spelling.Penalty;
 using Pero.Engine.Spelling.Ranking;
+using Pero.Engine.Spelling.RealWord;
 using Pero.Engine.Spelling.SymSpell;
 using Pero.Engine.Structure;
 using Pero.Engine.Structure.Rules;
@@ -45,7 +49,8 @@ namespace Pero.Languages.Uk_UA;
 
 /// <summary>
 /// Self-contained Ukrainian (<c>uk-UA</c>) Bounded Context assembling all externalized JSON profiles,
-/// compiled FST lexicon, N-gram model, disambiguation rules, spell-checker, and analyzers into
+/// compiled FST lexicon, N-gram model, optional Anagram signature index, disambiguation rules,
+/// 6-tier kinematics-weighted spell-checker, Tier-5 real-word detector, and 8 analyzers into
 /// a reusable thread-safe <see cref="ILanguageRuntime"/>.
 /// </summary>
 public sealed class UkrainianLanguagePack : ILanguagePack
@@ -54,14 +59,33 @@ public sealed class UkrainianLanguagePack : ILanguagePack
 
     private const string DictionaryAsset = "uk_UA.perodic";
     private const string NgramAsset = "uk_UA.perongram";
+    private const string AnagramAsset = "uk_UA.peroanagram";
     private const string SegmentationAsset = "segmentation.json";
     private const string ReduplicationsAsset = "reduplications.json";
     private const string ArtifactsAsset = "artifacts.json";
+    private const string RealWordRulesAsset = "real_word_rules.json";
     private const string NumbersUnitsAsset = "numbers_units.json";
     private const string CapitalizationExceptionsAsset = "capitalization_exceptions.json";
     private const string MorphologyAgreementAsset = "morphology_agreement.json";
     private const string PenaltyMatrixAsset = "penalty_matrix.json";
     private const string SpellingScoringAsset = "spelling_scoring.json";
+
+    private static readonly FrozenSet<char> _ukLeftEdgeNoiseChars =
+        new HashSet<char> { 'я', 'ф', 'с', 'м' }.ToFrozenSet();
+
+    private static readonly FrozenSet<char> _ukRightEdgeNoiseChars =
+        new HashSet<char> { 'ю', 'є', 'ж', 'ї', 'с', 'м' }.ToFrozenSet();
+
+    private static readonly TypoSignalClassifierProfile _ukSignalProfile = new()
+    {
+        ForeignScriptChars = SearchValues.Create("ыэъё"),
+        LeftEdgeNoiseChars = SearchValues.Create("яфсм"),
+        RightEdgeNoiseChars = SearchValues.Create("юєжїсм"),
+        ApostropheClusterLeadChars = SearchValues.Create("бпвмфрдзс"),
+        ApostropheClusterFollowChars = SearchValues.Create("яюєї"),
+        RuleOfNineLeadChars = SearchValues.Create("дтзсцчшжр"),
+        RuleOfNineFollowChars = SearchValues.Create("іи")
+    };
 
     public LanguageCode Code => LanguageCode.UkUa;
     public string NativeName => "Українська";
@@ -111,26 +135,49 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         var fuzzyOptions = new FuzzySearchOptions(
             maxResults: assets.SpellingScoring.FuzzyMaxResults,
             maxInitialDistance: assets.SpellingScoring.FuzzyMaxInitialDistance,
-            maxNodesVisited: assets.SpellingScoring.FuzzyMaxNodesVisited);
+            maxNodesVisited: assets.SpellingScoring.FuzzyMaxNodesVisited,
+            transpositionCost: assets.SpellingScoring.SameHandTranspositionCost,
+            crossHandTranspositionCost: assets.SpellingScoring.CrossHandTranspositionCost,
+            fatFingerCost: assets.SpellingScoring.FatFingerDeletionCost);
 
         var fuzzyMatcher = new ThreadSafeFuzzyMatcher<UkMorphologyTag>(
             assets.BaseLexicon,
             assets.PenaltyMatrix,
             fuzzyOptions);
 
+        var symSpellOptions = new SymSpellOptions(
+            transpositionCost: assets.SpellingScoring.SameHandTranspositionCost,
+            crossHandTranspositionCost: assets.SpellingScoring.CrossHandTranspositionCost,
+            fatFingerDeletionCost: assets.SpellingScoring.FatFingerDeletionCost,
+            collinearGlideDeletionCost: assets.SpellingScoring.CollinearGlideDeletionCost,
+            edgeNoiseDeletionCost: assets.SpellingScoring.EdgeNoiseDeletionCost,
+            leftEdgeNoiseChars: _ukLeftEdgeNoiseChars,
+            rightEdgeNoiseChars: _ukRightEdgeNoiseChars);
+
         var symSpell = new VirtualSymSpellEngine<UkMorphologyTag>(
             compositeLexicon,
-            assets.PenaltyMatrix);
+            assets.PenaltyMatrix,
+            symSpellOptions);
 
         var morphScorer = new UkMorphologicalContextScorer(assets.MorphologyAgreement);
         var ranker = new LogLinearCandidateRanker<UkMorphologyTag>(
             assets.NgramModel,
             assets.SpellingWeights,
             morphScorer,
-            compositeLexicon);
+            compositeLexicon,
+            assets.PenaltyMatrix);
 
         ISpellingHeuristic[] heuristics =
         [
+            new CrossOsDiacriticHeuristic(
+                assets.SpellingScoring.CrossOsDiacriticEditCost,
+                assets.SpellingScoring.CrossOsDiacriticConfidence),
+            new ApostropheHeuristic(
+                assets.SpellingScoring.ApostropheHeuristicEditCost,
+                assets.SpellingScoring.ApostropheHeuristicConfidence),
+            new SoftSignAndGeminationHeuristic(
+                assets.SpellingScoring.SoftSignAndGeminationEditCost,
+                assets.SpellingScoring.SoftSignAndGeminationConfidence),
             new ConsonantSimplificationHeuristic(
                 assets.SpellingScoring.ConsonantSimplificationEditCost,
                 assets.SpellingScoring.ConsonantSimplificationConfidence),
@@ -145,20 +192,28 @@ public sealed class UkrainianLanguagePack : ILanguagePack
                 assets.SpellingScoring.PrefixHeuristicConfidence),
             new VerbEndingHeuristic(
                 assets.SpellingScoring.VerbEndingEditCost,
-                assets.SpellingScoring.VerbEndingConfidence),
-            new ApostropheHeuristic(
-                assets.SpellingScoring.ApostropheHeuristicEditCost,
-                assets.SpellingScoring.ApostropheHeuristicConfidence)
+                assets.SpellingScoring.VerbEndingConfidence)
         ];
 
         var spellCheckerOptions = new UkrainianSpellCheckerOptions
         {
             MinCandidatesBeforeSymSpell = assets.SpellingScoring.MinCandidatesBeforeSymSpell,
             MinSplitWordLength = assets.SpellingScoring.MinSplitWordLength,
+            DeepFuzzyTriggerEditCost = assets.SpellingScoring.DeepFuzzyTriggerEditCost,
             EnableDeepFuzzyByDefault = assets.SpellingScoring.EnableDeepFuzzyByDefault,
             HomoglyphDirectEditCost = assets.SpellingScoring.HomoglyphDirectEditCost,
             HomoglyphDirectConfidence = assets.SpellingScoring.HomoglyphDirectConfidence
         };
+
+        var realWordSyntacticRule = new UkRealWordSyntacticRule(assets.RealWordRules, assets.Artifacts);
+        var realWordDetector = new RealWordContextualDetector<UkMorphologyTag>(
+            compositeLexicon,
+            assets.NgramModel,
+            symSpell,
+            ranker,
+            realWordSyntacticRule,
+            morphScorer,
+            assets.RealWordRules.DetectionOptions);
 
         var spellChecker = new UkrainianSpellChecker(
             compositeLexicon,
@@ -168,7 +223,13 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             heuristics,
             assets.Artifacts,
             spellCheckerOptions,
-            assets.Segmentation);
+            assets.Segmentation,
+            assets.AnagramIndex,
+            new TypoSignalClassifier(_ukSignalProfile),
+            assets.NgramModel,
+            realWordDetector,
+            morphScorer,
+            assets.BrandExceptions);
 
         var structureOptions = new StructuralBreakOptions(
             assets.Segmentation.Terminators,
@@ -187,13 +248,14 @@ public sealed class UkrainianLanguagePack : ILanguagePack
 
         IAnalysisComponent[] analyzers =
         [
-            new OcrAndLayoutArtifactAnalyzer(compositeLexicon, assets.Artifacts),
-            new WordBoundaryAndSpacingAnalyzer(compositeLexicon, assets.BrandExceptions),
+            new EncodingAndMarkupArtifactAnalyzer(compositeLexicon, assets.Artifacts),
+            new OcrAndLayoutArtifactAnalyzer(compositeLexicon, assets.Artifacts, symSpell, assets.NgramModel),
+            new WordBoundaryAndSpacingAnalyzer(compositeLexicon, assets.BrandExceptions, assets.NgramModel, symSpell, assets.RealWordRules),
             new StructuralIntegrityAnalyzer(),
             new DuplicationAnalyzer(assets.Reduplications),
             new NumberAndUnitAnalyzer(compositeLexicon, assets.NumbersUnits, assets.Segmentation),
             new CaseAndCapitalizationAnalyzer(assets.BrandExceptions),
-            new PunctuationAnalyzer(compositeLexicon, assets.Segmentation)
+            new PunctuationAnalyzer(compositeLexicon, assets.Segmentation, assets.NgramModel)
         ];
 
         Result<CompiledPipeline> pipelineResult = new LanguagePipelineBuilder()
@@ -232,7 +294,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             pipelineResult.Value,
             compositeLexicon,
             warnings,
-            static word => NormalizeLookupWord(word),
+            static word => UkrainianWordNormalizer.NormalizeLookupQuery(word),
             () =>
             {
                 fuzzyMatcher.ClearCache();
@@ -250,16 +312,28 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         if (baseLexicon.Contains(candidate))
             return true;
 
-        if (candidate.Contains('’') || candidate.Contains('ʼ'))
+        if (UkrainianWordNormalizer.NeedsNormalization(candidate))
         {
-            Span<char> normalized = candidate.Length <= 128 ? stackalloc char[candidate.Length] : new char[candidate.Length];
-            for (int i = 0; i < candidate.Length; i++)
-                normalized[i] = candidate[i] is '’' or 'ʼ' ? '\'' : candidate[i];
+            Span<char> normalizedBuffer = candidate.Length <= 128
+                ? stackalloc char[candidate.Length]
+                : new char[candidate.Length];
+
+            int written = UkrainianWordNormalizer.NormalizeForLexicon(candidate, normalizedBuffer);
+            ReadOnlySpan<char> normalized = normalizedBuffer[..written];
 
             if (baseLexicon.Contains(normalized))
                 return true;
+
+            return ContainsInCompoundTokens(normalized, segmentation);
         }
 
+        return ContainsInCompoundTokens(candidate, segmentation);
+    }
+
+    private static bool ContainsInCompoundTokens(
+        ReadOnlySpan<char> candidate,
+        UkrainianSegmentationProfile segmentation)
+    {
         if (segmentation.CompoundTokens is FrozenSet<string> frozenCompounds &&
             frozenCompounds.TryGetAlternateLookup<ReadOnlySpan<char>>(out FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup))
         {
@@ -268,12 +342,6 @@ public sealed class UkrainianLanguagePack : ILanguagePack
 
         return segmentation.CompoundTokens.Contains(candidate.ToString());
     }
-
-    private static string NormalizeLookupWord(string word) =>
-        word.Trim()
-            .ToLower(UkrainianLexer.UkCulture)
-            .Replace('’', '\'')
-            .Replace('ʼ', '\'');
 
     private async Task<Result<LoadedAssets>> LoadAllAssetsAsync(
         IResourceProvider provider,
@@ -287,6 +355,13 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             return lexiconResult.ToFailure<LoadedAssets>();
 
         NgramLanguageModel ngramModel = await LoadNgramWithFallbackAsync(
+            Code,
+            provider,
+            logger,
+            warnings,
+            cancellationToken).ConfigureAwait(false);
+
+        AnagramIndex anagramIndex = await LoadAnagramWithFallbackAsync(
             Code,
             provider,
             logger,
@@ -311,6 +386,15 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         Result<ArtifactsProfile> artifactsResult = ArtifactsProfile.FromDto(artDto.Value);
         if (artifactsResult.IsFailure)
             return artifactsResult.ToFailure<LoadedAssets>();
+
+        Result<RealWordRulesAssetDto> rwDto = await LoadJsonAssetAsync(
+            provider, RealWordRulesAsset, UkAssetsJsonContext.Default.RealWordRulesAssetDto, cancellationToken).ConfigureAwait(false);
+        if (rwDto.IsFailure)
+            return rwDto.ToFailure<LoadedAssets>();
+
+        Result<RealWordRulesProfile> realWordResult = RealWordRulesProfile.FromDto(rwDto.Value);
+        if (realWordResult.IsFailure)
+            return realWordResult.ToFailure<LoadedAssets>();
 
         Result<NumbersUnitsAssetDto> numDto = await LoadJsonAssetAsync(
             provider, NumbersUnitsAsset, UkAssetsJsonContext.Default.NumbersUnitsAssetDto, cancellationToken).ConfigureAwait(false);
@@ -357,9 +441,11 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         return Result<LoadedAssets>.Ok(new LoadedAssets(
             lexiconResult.Value,
             ngramModel,
+            anagramIndex,
             UkrainianSegmentationProfile.FromDto(segDto.Value),
             redDto.Value.ValidReduplications.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             artifactsResult.Value,
+            realWordResult.Value,
             numProfileResult.Value,
             capDto.Value.BrandAndTechnicalExceptions.ToFrozenSet(StringComparer.Ordinal),
             morphProfileResult.Value,
@@ -423,6 +509,49 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         }
     }
 
+    private static async Task<AnagramIndex> LoadAnagramWithFallbackAsync(
+        LanguageCode language,
+        IResourceProvider provider,
+        IPeroLogger logger,
+        List<EngineWarning> warnings,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using Stream? stream = await OpenAssetStreamAsync(provider, AnagramAsset, cancellationToken).ConfigureAwait(false);
+            if (stream is null)
+            {
+                const string missingCode = "UK_ANAGRAM_MISSING";
+                string msg = $"Optional anagram index '{AnagramAsset}' was not found; multi-character permutation fast-path disabled.";
+                logger.Log(PeroLogLevel.Warning, nameof(UkrainianLanguagePack), missingCode, msg);
+                warnings.Add(new EngineWarning(missingCode, msg, nameof(UkrainianLanguagePack)));
+                return AnagramIndex.Empty(language);
+            }
+
+            Result<AnagramIndex> loadResult = await AnagramIndex.LoadAsync(
+                stream,
+                language,
+                cancellationToken).ConfigureAwait(false);
+
+            if (loadResult.IsSuccess)
+                return loadResult.Value;
+
+            const string loadFailedCode = "UK_ANAGRAM_LOAD_FAILED";
+            string failureMsg = $"Anagram index '{AnagramAsset}' failed to load ({loadResult.Error.Code}: {loadResult.Error.Description}); permutation fast-path disabled.";
+            logger.Log(PeroLogLevel.Warning, nameof(UkrainianLanguagePack), loadFailedCode, failureMsg);
+            warnings.Add(new EngineWarning(loadFailedCode, failureMsg, nameof(UkrainianLanguagePack)));
+            return AnagramIndex.Empty(language);
+        }
+        catch (IOException ex)
+        {
+            const string ioCode = "UK_ANAGRAM_IO_ERROR";
+            string msg = $"I/O failure reading '{AnagramAsset}': {ex.Message}; permutation fast-path disabled.";
+            logger.Log(PeroLogLevel.Warning, nameof(UkrainianLanguagePack), ioCode, msg, ex);
+            warnings.Add(new EngineWarning(ioCode, msg, nameof(UkrainianLanguagePack)));
+            return AnagramIndex.Empty(language);
+        }
+    }
+
     private static async Task<Result<T>> LoadJsonAssetAsync<T>(
         IResourceProvider provider,
         string assetFileName,
@@ -460,9 +589,11 @@ public sealed class UkrainianLanguagePack : ILanguagePack
     private sealed record LoadedAssets(
         FstMorphologicalLexicon<UkMorphologyTag> BaseLexicon,
         NgramLanguageModel NgramModel,
+        AnagramIndex AnagramIndex,
         UkrainianSegmentationProfile Segmentation,
         FrozenSet<string> Reduplications,
         ArtifactsProfile Artifacts,
+        RealWordRulesProfile RealWordRules,
         NumbersUnitsProfile NumbersUnits,
         FrozenSet<string> BrandExceptions,
         MorphologyAgreementProfile MorphologyAgreement,

@@ -11,6 +11,8 @@ namespace Pero.Languages.Uk_UA.Tools.Console.Serialization;
 [JsonSerializable(typeof(Dictionary<string, byte>))]
 [JsonSerializable(typeof(FrequencyCachePayload))]
 [JsonSerializable(typeof(SpellingTestSuite))]
+[JsonSerializable(typeof(GeneratedTypoBenchmarkSuite))]
+[JsonSerializable(typeof(GeneratedNegativeImmunitySuite))]
 internal sealed partial class ConsoleJsonContext : JsonSerializerContext
 {
     public static JsonSerializerOptions RelaxedOptions { get; } = new()

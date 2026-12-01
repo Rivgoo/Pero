@@ -6,11 +6,17 @@ using Pero.Engine.Spelling.Penalty;
 namespace Pero.Engine.Spelling.SymSpell;
 
 /// <summary>
-/// Generates 1-edit candidates (deletion, transposition, substitution, insertion) and word-split candidates
-/// directly against any <see cref="IMorphologicalLexicon{TTag}"/> using bounded weighted penalties.
+/// Generates kinematics-weighted 1-edit candidates (deletion, transposition, substitution, insertion),
+/// double fat-finger pruned candidates (TYP-H12), and word-split candidates directly against any
+/// <see cref="IMorphologicalLexicon{TTag}"/> using <see cref="SafePenaltyMatrix"/>.
 /// </summary>
 public sealed class VirtualSymSpellEngine<TTag> where TTag : MorphologicalTag
 {
+    private const int MinFatFingerPairWordLength = 7;
+    private const int MaxFatFingerPositions = 12;
+    private const float FatFingerPairCost = 0.55f;
+    private const float FatFingerPairConfidence = 0.80f;
+
     private readonly IMorphologicalLexicon<TTag> _lexicon;
     private readonly SafePenaltyMatrix _penaltyMatrix;
     private readonly SymSpellOptions _options;
@@ -27,6 +33,8 @@ public sealed class VirtualSymSpellEngine<TTag> where TTag : MorphologicalTag
         _penaltyMatrix = penaltyMatrix;
         _options = options ?? new SymSpellOptions();
     }
+
+    public SafePenaltyMatrix PenaltyMatrix => _penaltyMatrix;
 
     public IReadOnlyList<CorrectionCandidate<TTag>> GetCandidates(string word, CancellationToken cancellationToken = default)
     {
@@ -48,6 +56,85 @@ public sealed class VirtualSymSpellEngine<TTag> where TTag : MorphologicalTag
         cancellationToken.ThrowIfCancellationRequested();
 
         CollectInsertions(word, buffer, bestByWord);
+
+        if (bestByWord.Count == 0)
+            return [];
+
+        var results = new List<CorrectionCandidate<TTag>>(bestByWord.Values);
+        results.Sort();
+        return results;
+    }
+
+    /// <summary>
+    /// Strips pairs of neighbor-adjacent extraneous insertions (TYP-H12: "смистемватизувати" -> "систематизувати")
+    /// in O(k^2) FST lookups where k is bounded by <see cref="MaxFatFingerPositions"/>.
+    /// </summary>
+    public IReadOnlyList<CorrectionCandidate<TTag>> GetFatFingerPrunedCandidates(
+        string word,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(word) ||
+            word.Length < MinFatFingerPairWordLength ||
+            word.Length > _options.MaxWordLength ||
+            _penaltyMatrix.Kinematics.AlphabetSize == 0)
+        {
+            return [];
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        ReadOnlySpan<char> span = word.AsSpan();
+        Span<int> suspectPositions = stackalloc int[MaxFatFingerPositions];
+        int suspectCount = 0;
+
+        for (int i = 0; i < span.Length && suspectCount < MaxFatFingerPositions; i++)
+        {
+            bool adjLeft = i > 0 && (_penaltyMatrix.IsPhysicalNeighbor(span[i], span[i - 1]) || span[i] == span[i - 1]);
+            bool adjRight = i + 1 < span.Length && (_penaltyMatrix.IsPhysicalNeighbor(span[i], span[i + 1]) || span[i] == span[i + 1]);
+            if (adjLeft || adjRight)
+                suspectPositions[suspectCount++] = i;
+        }
+
+        if (suspectCount < 2)
+            return [];
+
+        var bestByWord = new Dictionary<string, CorrectionCandidate<TTag>>(StringComparer.Ordinal);
+        Span<char> buffer = stackalloc char[span.Length - 2];
+
+        for (int a = 0; a < suspectCount - 1; a++)
+        {
+            int posA = suspectPositions[a];
+            for (int b = a + 1; b < suspectCount; b++)
+            {
+                int posB = suspectPositions[b];
+                if (posB == posA + 1)
+                    continue;
+
+                span[..posA].CopyTo(buffer);
+                span[(posA + 1)..posB].CopyTo(buffer[posA..]);
+                span[(posB + 1)..].CopyTo(buffer[(posB - 1)..]);
+
+                if (!_lexicon.TryGetFrequencyAndTags(buffer, out byte freq, out TTag[] tags))
+                    continue;
+
+                string candidateWord = buffer.ToString();
+                float baseScore = FatFingerPairCost - (freq * _options.FrequencyWeight) - (FatFingerPairConfidence * 0.30f);
+                var candidate = new CorrectionCandidate<TTag>(
+                    candidateWord,
+                    FatFingerPairCost,
+                    freq,
+                    baseScore,
+                    tags,
+                    FatFingerPairConfidence,
+                    "SymSpell.FatFingerPrune");
+
+                if (!bestByWord.TryGetValue(candidateWord, out CorrectionCandidate<TTag> existing) ||
+                    candidate.BaseScore < existing.BaseScore)
+                {
+                    bestByWord[candidateWord] = candidate;
+                }
+            }
+        }
 
         if (bestByWord.Count == 0)
             return [];
@@ -120,14 +207,42 @@ public sealed class VirtualSymSpellEngine<TTag> where TTag : MorphologicalTag
             wordSpan[(i + 1)..].CopyTo(buffer[i..]);
 
             float multiplier = _penaltyMatrix.GetPositionalMultiplier(i, word.Length);
-            bool isRepeated = (i > 0 && word[i] == word[i - 1]) || (i < word.Length - 1 && word[i] == word[i + 1]);
-            float stepCost = isRepeated
-                ? _options.RepeatedCharDeletionCost
-                : _penaltyMatrix.GetDeletionCost(word[i]);
+            float stepCost = ResolveDeletionStepCost(wordSpan, i);
 
             float totalCost = stepCost * multiplier;
             TryRecordCandidate(buffer[..(word.Length - 1)], totalCost, bestByWord);
         }
+    }
+
+    private float ResolveDeletionStepCost(ReadOnlySpan<char> word, int index)
+    {
+        char current = word[index];
+        bool isRepeated = (index > 0 && current == word[index - 1]) ||
+                          (index + 1 < word.Length && current == word[index + 1]);
+        if (isRepeated)
+            return _options.RepeatedCharDeletionCost;
+
+        if (index > 0 && index + 1 < word.Length &&
+            _penaltyMatrix.IsCollinearGlideArtifact(word[index - 1], current, word[index + 1]))
+        {
+            return _options.CollinearGlideDeletionCost;
+        }
+
+        bool isFatFinger = (index > 0 && _penaltyMatrix.IsPhysicalNeighbor(current, word[index - 1])) ||
+                           (index + 1 < word.Length && _penaltyMatrix.IsPhysicalNeighbor(current, word[index + 1]));
+        if (isFatFinger)
+            return _options.FatFingerDeletionCost;
+
+        if (word.Length >= 4)
+        {
+            if (index == 0 && _options.LeftEdgeNoiseChars is not null && _options.LeftEdgeNoiseChars.Contains(current))
+                return _options.EdgeNoiseDeletionCost;
+
+            if (index == word.Length - 1 && _options.RightEdgeNoiseChars is not null && _options.RightEdgeNoiseChars.Contains(current))
+                return _options.EdgeNoiseDeletionCost;
+        }
+
+        return _penaltyMatrix.GetDeletionCost(current);
     }
 
     private void CollectTranspositions(
@@ -146,9 +261,13 @@ public sealed class VirtualSymSpellEngine<TTag> where TTag : MorphologicalTag
             if (window[i] == window[i + 1])
                 continue;
 
+            float baseTranspCost = _penaltyMatrix.IsCrossHand(window[i], window[i + 1])
+                ? _options.CrossHandTranspositionCost
+                : _options.TranspositionCost;
+
             (window[i], window[i + 1]) = (window[i + 1], window[i]);
 
-            float totalCost = _options.TranspositionCost * _penaltyMatrix.GetPositionalMultiplier(i, word.Length);
+            float totalCost = baseTranspCost * _penaltyMatrix.GetPositionalMultiplier(i, word.Length);
             TryRecordCandidate(window, totalCost, bestByWord);
 
             (window[i], window[i + 1]) = (window[i + 1], window[i]);

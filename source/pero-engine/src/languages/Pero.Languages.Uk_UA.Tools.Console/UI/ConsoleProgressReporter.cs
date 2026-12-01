@@ -5,13 +5,14 @@ using Pero.Tools.Compiler.Models;
 namespace Pero.Languages.Uk_UA.Tools.Console.UI;
 
 /// <summary>
-/// Unified progress reporter bridging corpus frequency counting, FST compilation,
-/// and N-gram generation metrics into <see cref="ConsoleProgressRenderer"/> and <see cref="EtaEstimator"/>.
+/// Unified progress reporter bridging corpus frequency counting, FST compilation, N-gram generation,
+/// and multi-file test/benchmark generation into <see cref="ConsoleProgressRenderer"/> and <see cref="EtaEstimator"/>.
 /// </summary>
 public sealed class ConsoleProgressReporter :
     IProgress<NgramBuildProgress>,
     IProgress<FstBuildProgress>,
-    IProgress<CorpusProgress>
+    IProgress<CorpusProgress>,
+    IProgress<TestGenerationProgress>
 {
     private readonly ConsoleProgressRenderer _renderer = new();
     private readonly EtaEstimator _etaEstimator;
@@ -66,6 +67,13 @@ public sealed class ConsoleProgressReporter :
             [nameof(FstBuildPhase.CompressingBinary)] = 0.09d
         };
     }
+
+    public static IReadOnlyDictionary<string, double> CreateTestGenerationPhaseWeights() =>
+        new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            [nameof(TestGenerationPhase.HarvestingCorpus)] = 0.96d,
+            [nameof(TestGenerationPhase.WritingOutput)] = 0.04d
+        };
 
     public void Report(CorpusProgress value)
     {
@@ -176,6 +184,61 @@ public sealed class ConsoleProgressReporter :
 
         string metrics = $"{speed}  |  {extra}  |  RAM: {ConsoleProgressRenderer.FormatBytes(value.CurrentMemoryBytes)}";
         _renderer.Render(header, units, metrics, eta, force: false);
+    }
+
+    public void Report(TestGenerationProgress value)
+    {
+        if (value.Phase == TestGenerationPhase.Completed)
+        {
+            EtaEstimate finalEta = _etaEstimator.Update(nameof(TestGenerationPhase.WritingOutput), 1, 1);
+            string summaryMetrics = value.TargetNegatives > 0
+                ? $"Cases: {value.GeneratedCases:N0}  |  Neg: {value.GeneratedNegatives:N0}  |  Distinct Files: {value.ContributingFilesCount:N0}/{value.TotalCorpusFilesCount:N0}  |  RAM: {ConsoleProgressRenderer.FormatBytes(value.CurrentMemoryBytes)}"
+                : $"Cases: {value.GeneratedCases:N0}  |  Distinct Files: {value.ContributingFilesCount:N0}/{value.TotalCorpusFilesCount:N0}  |  RAM: {ConsoleProgressRenderer.FormatBytes(value.CurrentMemoryBytes)}";
+
+            _renderer.Render(
+                "Test Suite Generation Complete",
+                "100%",
+                summaryMetrics,
+                finalEta,
+                force: true);
+            _renderer.Complete();
+            return;
+        }
+
+        if (value.Phase == TestGenerationPhase.WritingOutput)
+        {
+            EtaEstimate writeEta = _etaEstimator.Update(nameof(TestGenerationPhase.WritingOutput), 1, 2);
+            _renderer.Render(
+                "[Phase 2/2] Serializing JSON Test Suites",
+                $"{value.GeneratedCases + value.GeneratedNegatives:N0} items",
+                $"Distinct Files: {value.ContributingFilesCount:N0}/{value.TotalCorpusFilesCount:N0}  |  RAM: {ConsoleProgressRenderer.FormatBytes(value.CurrentMemoryBytes)}",
+                writeEta,
+                force: true);
+            return;
+        }
+
+        long totalTargets = Math.Max(1L, (long)value.TargetCases + value.TargetNegatives);
+        long processed = Math.Min(totalTargets, (long)value.GeneratedCases + value.GeneratedNegatives);
+        EtaEstimate eta = _etaEstimator.Update(nameof(TestGenerationPhase.HarvestingCorpus), processed, totalTargets);
+
+        string header = string.Create(
+            CultureInfo.InvariantCulture,
+            $"[Phase 1/2] Harvesting Diverse Corpus Tests (Pass {value.PassNumber} | Visited {value.VisitedFilesCount:N0}/{value.TotalCorpusFilesCount:N0} files)");
+
+        string units = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{processed:N0} / {totalTargets:N0} items");
+
+        string speed = eta.ThroughputUnitsPerSecond > 0d
+            ? string.Create(CultureInfo.InvariantCulture, $"{eta.ThroughputUnitsPerSecond:N0} items/s")
+            : "0 items/s";
+
+        string metrics = value.TargetNegatives > 0
+            ? $"{speed}  |  Bench: {value.GeneratedCases:N0}/{value.TargetCases:N0}  |  Neg: {value.GeneratedNegatives:N0}/{value.TargetNegatives:N0}  |  Unique Files: {value.ContributingFilesCount:N0}  |  RAM: {ConsoleProgressRenderer.FormatBytes(value.CurrentMemoryBytes)}"
+            : $"{speed}  |  Unique Files: {value.ContributingFilesCount:N0}/{value.TotalCorpusFilesCount:N0}  |  RAM: {ConsoleProgressRenderer.FormatBytes(value.CurrentMemoryBytes)}";
+
+        bool force = processed >= totalTargets;
+        _renderer.Render(header, units, metrics, eta, force);
     }
 
     public void Complete() =>

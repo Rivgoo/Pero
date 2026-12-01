@@ -3,7 +3,7 @@ using Pero.Core.Engine;
 namespace Pero.Engine.Spelling.Candidates;
 
 /// <summary>
-/// Normalized Log-Linear feature breakdown explaining why a candidate received its final rank.
+/// Normalized 9-feature Log-Linear breakdown explaining why a candidate received its final rank.
 /// </summary>
 public readonly record struct ScoreBreakdown(
     float TotalEnergy,
@@ -13,7 +13,9 @@ public readonly record struct ScoreBreakdown(
     float TrigramContext,
     float MorphologicalAgreement,
     float SessionBonus,
-    float HeuristicConfidence)
+    float HeuristicConfidence,
+    float TrajectoryPenalty = 0f,
+    float LexicalFeaturePenalty = 0f)
 {
     public ScoredCandidateTrace ToTrace(string word) =>
         new(
@@ -25,5 +27,7 @@ public readonly record struct ScoreBreakdown(
             TrigramContext,
             MorphologicalAgreement,
             SessionBonus,
-            HeuristicConfidence);
+            HeuristicConfidence,
+            TrajectoryPenalty,
+            LexicalFeaturePenalty);
 }

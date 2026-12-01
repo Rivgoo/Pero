@@ -1,6 +1,8 @@
 {
   "weights": {
     "alphaEdit": 1.00,
+    "alphaTrajectory": 0.25,
+    "alphaLexicalFeature": 0.35,
     "alphaUnigram": 0.85,
     "alphaBigram": 0.85,
     "alphaTrigram": 1.25,
@@ -8,13 +10,20 @@
     "alphaSession": 0.80,
     "alphaHeuristic": 0.55,
     "maxUnigramBucket": 31.0,
-    "maxNgramByteScore": 255.0
+    "maxNgramByteScore": 255.0,
+    "abstentionMaxEditCost": 1.85
   },
   "minCandidatesBeforeSymSpell": 3,
   "minSplitWordLength": 4,
+  "deepFuzzyTriggerEditCost": 0.65,
+  "crossHandTranspositionCost": 0.28,
+  "sameHandTranspositionCost": 0.45,
+  "fatFingerDeletionCost": 0.25,
+  "collinearGlideDeletionCost": 0.22,
+  "edgeNoiseDeletionCost": 0.24,
   "fuzzyMaxResults": 5,
   "fuzzyMaxInitialDistance": 2.0,
-  "fuzzyMaxNodesVisited": 35000,
+  "fuzzyMaxNodesVisited": 20000,
   "enableDeepFuzzyByDefault": true,
   "homoglyphDirectEditCost": 0.05,
   "homoglyphDirectConfidence": 0.95,
@@ -26,8 +35,12 @@
   "prefixHeuristicConfidence": 0.85,
   "ruleOfNineEditCost": 0.45,
   "ruleOfNineConfidence": 0.70,
-  "surzhykSuffixEditCost": 0.45,
-  "surzhykSuffixConfidence": 0.80,
+  "surzhykSuffixEditCost": 0.35,
+  "surzhykSuffixConfidence": 0.85,
   "verbEndingEditCost": 0.35,
-  "verbEndingConfidence": 0.85
+  "verbEndingConfidence": 0.85,
+  "softSignAndGeminationEditCost": 0.25,
+  "softSignAndGeminationConfidence": 0.88,
+  "crossOsDiacriticEditCost": 0.14,
+  "crossOsDiacriticConfidence": 0.90
 }

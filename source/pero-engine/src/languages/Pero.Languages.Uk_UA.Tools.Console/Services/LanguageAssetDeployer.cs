@@ -1,6 +1,7 @@
 using Pero.Core.Common.Errors;
 using Pero.Core.Common.Results;
 using Pero.Core.Identity;
+using Pero.Engine.Data.Anagrams;
 using Pero.Engine.Data.Fst;
 using Pero.Engine.Data.Ngrams;
 using Pero.Formats.Hashing;
@@ -24,13 +25,20 @@ public sealed record NgramVerificationReport(
     byte SampleBigramScore,
     byte SampleTrigramScore);
 
+public sealed record AnagramVerificationReport(
+    double LoadTimeMs,
+    int EntryCount,
+    ushort FormatVersion,
+    IReadOnlyList<string> SampleHits);
+
 /// <summary>
-/// Performs post-compile Format v2 CRC-32 / runtime load verification and optional atomic deployment
-/// into <c>Pero.Languages.Uk_UA/Resources/</c>.
+/// Performs post-compile CRC-32 / runtime load verification and optional atomic deployment
+/// into <c>Pero.Languages.Uk_UA/Resources/</c> for dictionaries, N-gram models, and anagram indices.
 /// </summary>
 public static class LanguageAssetDeployer
 {
     private static readonly string[] _dictionarySampleProbes = ["україна", "книга", "читати", "м'яч"];
+    private static readonly string[] _anagramSampleProbes = ["стисематизувати", "україна", "книга"];
 
     public static Result<DictionaryVerificationReport> VerifyDictionary(
         string filePath,
@@ -116,6 +124,51 @@ public static class LanguageAssetDeployer
             model.Metadata.FormatVersion,
             sampleBi,
             sampleTri));
+    }
+
+    public static Result<AnagramVerificationReport> VerifyAnagramIndex(
+        string filePath,
+        LanguageCode expectedLanguage)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        if (!File.Exists(filePath))
+            return EngineErrors.MissingResource(filePath);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Result<AnagramIndex> loadResult;
+
+        try
+        {
+            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            loadResult = AnagramIndex.Load(stream, expectedLanguage);
+        }
+        catch (IOException ex)
+        {
+            return CompilerErrors.IoFailure(filePath, ex.Message);
+        }
+
+        sw.Stop();
+        if (loadResult.IsFailure)
+            return loadResult.ToFailure<AnagramVerificationReport>();
+
+        AnagramIndex index = loadResult.Value;
+        var hits = new List<string>(_anagramSampleProbes.Length);
+        var buffer = new List<string>(4);
+
+        foreach (string probe in _anagramSampleProbes)
+        {
+            buffer.Clear();
+            index.LookupByWord(probe.AsSpan(), buffer);
+            if (buffer.Count > 0)
+                hits.Add($"{probe}->{buffer[0]}");
+        }
+
+        return Result<AnagramVerificationReport>.Ok(new AnagramVerificationReport(
+            sw.Elapsed.TotalMilliseconds,
+            index.Metadata.EntryCount,
+            index.Metadata.FormatVersion,
+            hits));
     }
 
     public static Result<string> DeployArtifact(string compiledFilePath, string destinationPath)

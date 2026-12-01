@@ -17,7 +17,9 @@ public readonly record struct ScoredCandidateTrace(
     float TrigramContext,
     float MorphologicalAgreement,
     float SessionBonus,
-    float HeuristicConfidence);
+    float HeuristicConfidence,
+    float TrajectoryPenalty = 0f,
+    float LexicalFeaturePenalty = 0f);
 
 public sealed record SpellCheckTrace(
     string Word,

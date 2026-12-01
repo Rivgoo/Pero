@@ -26,11 +26,11 @@ internal readonly ref struct DamerauLevenshteinState
         buffer[0] = 0f;
         for (int i = 1; i <= targetWord.Length; i++)
         {
-            float insertCost = i > 1 && targetWord[i - 1] == targetWord[i - 2]
+            float deleteExtraUserCharCost = i > 1 && targetWord[i - 1] == targetWord[i - 2]
                 ? scratchpad.RepeatedCharCost
-                : scratchpad.InsertionCosts[i - 1];
+                : scratchpad.DeletionCosts[i - 1];
 
-            buffer[i] = buffer[i - 1] + (insertCost * scratchpad.PositionMultipliers[i - 1]);
+            buffer[i] = buffer[i - 1] + (deleteExtraUserCharCost * scratchpad.PositionMultipliers[i - 1]);
         }
 
         return new DamerauLevenshteinState(buffer, [], '\0');
@@ -43,7 +43,11 @@ internal readonly ref struct DamerauLevenshteinState
         Span<float> currentBuffer,
         in MatcherScratchpad scratchpad)
     {
-        currentBuffer[0] = _prevDistances[0] + scratchpad.PenaltyMatrix.GetDeletionCost(candidateChar);
+        float baseCandidateInsertCost = candidateChar == _prevChar
+            ? scratchpad.RepeatedCharCost
+            : scratchpad.PenaltyMatrix.GetInsertionCost(candidateChar);
+
+        currentBuffer[0] = _prevDistances[0] + baseCandidateInsertCost;
         int userLen = userWord.Length;
 
         for (int i = 1; i <= userLen; i++)
@@ -51,25 +55,29 @@ internal readonly ref struct DamerauLevenshteinState
             char userChar = userWord[i - 1];
             float multiplier = scratchpad.PositionMultipliers[i - 1];
 
-            float insertCost = i > 1 && userChar == userWord[i - 2]
-                ? currentBuffer[i - 1] + (scratchpad.RepeatedCharCost * multiplier)
-                : currentBuffer[i - 1] + (scratchpad.InsertionCosts[i - 1] * multiplier);
+            // Move RIGHT: delete extraneous character typed by user
+            float baseDeleteUser = ResolveUserDeletionCost(userWord, i, candidateChar, in scratchpad);
+            float deleteUserCost = currentBuffer[i - 1] + (baseDeleteUser * multiplier);
 
-            float deleteCost = candidateChar == _prevChar
-                ? _prevDistances[i] + (scratchpad.RepeatedCharCost * multiplier)
-                : _prevDistances[i] + (scratchpad.PenaltyMatrix.GetDeletionCost(candidateChar) * multiplier);
+            // Move DOWN: insert missing candidate character omitted by user
+            float insertMissingCost = _prevDistances[i] + (baseCandidateInsertCost * multiplier);
 
+            // Move DIAGONAL: match or substitute
             float subCost = _prevDistances[i - 1] +
                 (scratchpad.PenaltyMatrix.GetSubstitutionCost(userChar, candidateChar) * multiplier);
 
-            float minCost = insertCost < deleteCost ? insertCost : deleteCost;
+            float minCost = deleteUserCost < insertMissingCost ? deleteUserCost : insertMissingCost;
             if (subCost < minCost)
                 minCost = subCost;
 
             if (i > 1 && !_prevPrevDistances.IsEmpty &&
                 userWord[i - 1] == _prevChar && userWord[i - 2] == candidateChar)
             {
-                float transpositionCost = _prevPrevDistances[i - 2] + (scratchpad.TranspositionCost * multiplier);
+                float baseTransp = scratchpad.PenaltyMatrix.IsCrossHand(candidateChar, _prevChar)
+                    ? scratchpad.CrossHandTranspositionCost
+                    : scratchpad.TranspositionCost;
+
+                float transpositionCost = _prevPrevDistances[i - 2] + (baseTransp * multiplier);
                 if (transpositionCost < minCost)
                     minCost = transpositionCost;
             }
@@ -93,4 +101,31 @@ internal readonly ref struct DamerauLevenshteinState
     }
 
     public float GetFinalDistance() => _prevDistances[^1];
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float ResolveUserDeletionCost(
+        ReadOnlySpan<char> userWord,
+        int oneBasedIndex,
+        char matchedCandidateChar,
+        in MatcherScratchpad scratchpad)
+    {
+        int idx = oneBasedIndex - 1;
+        char userChar = userWord[idx];
+
+        if (idx > 0 && userChar == userWord[idx - 1])
+            return scratchpad.RepeatedCharCost;
+
+        float defaultCost = scratchpad.DeletionCosts[idx];
+
+        // Discount fat-finger chord insertion strictly when immediately following an actually matched key
+        if (idx > 0 &&
+            userWord[idx - 1] == matchedCandidateChar &&
+            scratchpad.PenaltyMatrix.IsPhysicalNeighbor(userChar, matchedCandidateChar) &&
+            scratchpad.FatFingerCost < defaultCost)
+        {
+            return scratchpad.FatFingerCost;
+        }
+
+        return defaultCost;
+    }
 }

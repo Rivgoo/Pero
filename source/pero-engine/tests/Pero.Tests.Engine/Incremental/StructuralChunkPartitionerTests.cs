@@ -15,12 +15,16 @@ public sealed class StructuralChunkPartitionerTests
     {
         StructuralChunkPartitioner.Partition(string.Empty, _defaultOptions, null).Should().BeEmpty();
 
-        const string single = "Перше речення. Друге речення.\nМ'яке перенесення.";
-        List<StructuralChunkDescriptor> chunks = StructuralChunkPartitioner.Partition(single, _defaultOptions, null);
+        const string softWrappedSingle = "Перше речення. Друге речення,\nм'яке перенесення.";
+        List<StructuralChunkDescriptor> chunks = StructuralChunkPartitioner.Partition(softWrappedSingle, _defaultOptions, null);
 
         chunks.Should().ContainSingle();
         chunks[0].RawStart.Should().Be(0);
-        chunks[0].RawLength.Should().Be(single.Length);
+        chunks[0].RawLength.Should().Be(softWrappedSingle.Length);
+
+        const string hardBrokenTwoParagraphs = "Перше речення. Друге речення.\nНовий абзац після крапки.";
+        List<StructuralChunkDescriptor> splitChunks = StructuralChunkPartitioner.Partition(hardBrokenTwoParagraphs, _defaultOptions, null);
+        splitChunks.Should().HaveCount(2);
     }
 
     [Fact]

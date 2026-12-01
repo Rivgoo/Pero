@@ -4,7 +4,9 @@ using Pero.Core.Diagnostics;
 using Pero.Core.Document;
 using Pero.Core.Identity;
 using Pero.Core.Morphology;
+using Pero.Core.Pipeline;
 using Pero.Core.Text;
+using Pero.Engine.Data.Anagrams;
 using Pero.Engine.Data.Fst;
 
 namespace Pero.Tests.Architecture;
@@ -29,7 +31,8 @@ public sealed class DomainPurityAndEncapsulationTests
         typeof(RuleId),
         typeof(Error),
         typeof(FieldError),
-        typeof(ValidationError)
+        typeof(ValidationError),
+        typeof(TypoSignalProfile)
     ];
 
     [Fact]
@@ -95,12 +98,16 @@ public sealed class DomainPurityAndEncapsulationTests
     }
 
     [Fact]
-    public void FstMorphologicalLexicon_MustNotExposePublicByteArrayBuffers()
+    public void BinaryIndexReaders_MustNotExposePublicByteArrayBuffers()
     {
-        Type genericLexicon = typeof(FstMorphologicalLexicon<>);
-        Type staticLoader = typeof(FstMorphologicalLexicon);
+        Type[] binaryTypes =
+        [
+            typeof(FstMorphologicalLexicon<>),
+            typeof(FstMorphologicalLexicon),
+            typeof(AnagramIndex)
+        ];
 
-        foreach (Type target in new[] { genericLexicon, staticLoader })
+        foreach (Type target in binaryTypes)
         {
             PropertyInfo[] byteProps = target.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
                 .Where(static p => p.PropertyType == typeof(byte[]))
@@ -110,8 +117,8 @@ public sealed class DomainPurityAndEncapsulationTests
                 .Where(static f => f.FieldType == typeof(byte[]))
                 .ToArray();
 
-            byteProps.Should().BeEmpty($"{target.Name} must not leak raw FST byte arrays");
-            byteFields.Should().BeEmpty($"{target.Name} must not leak raw FST byte fields");
+            byteProps.Should().BeEmpty($"{target.Name} must not leak raw binary byte arrays");
+            byteFields.Should().BeEmpty($"{target.Name} must not leak raw binary byte fields");
         }
     }
 

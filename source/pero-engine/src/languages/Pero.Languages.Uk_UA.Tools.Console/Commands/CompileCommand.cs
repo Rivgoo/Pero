@@ -52,16 +52,18 @@ public sealed class CompileCommand
         string selectedFile = textFiles[selection];
 
         FrequencyCachePayload? existingCache = TryPeekCache();
+        string? autoCorpusDir = _fileLocator.TryResolveCorpusDirectory();
         string? lastCorpusDir = existingCache is not null && Directory.Exists(existingCache.CorpusDirectory)
             ? existingCache.CorpusDirectory
             : null;
+        string? initialCorpusDir = autoCorpusDir ?? lastCorpusDir;
 
         InteractiveCompileSettings settings = InteractiveCompileSettings.CreateDefault(
             selectedFile,
             _fileLocator.GetOutputPath(selectedFile),
-            lastCorpusDir);
+            initialCorpusDir);
 
-        if (!RunInteractiveConfiguration(settings, existingCache))
+        if (!RunInteractiveConfiguration(settings, existingCache, autoCorpusDir))
             return;
 
         ExecuteCompilation(settings, existingCache);
@@ -71,7 +73,8 @@ public sealed class CompileCommand
 
     private bool RunInteractiveConfiguration(
         InteractiveCompileSettings settings,
-        FrequencyCachePayload? existingCache)
+        FrequencyCachePayload? existingCache,
+        string? autoDetectedCorpusDir)
     {
         string? resourcesDir = _fileLocator.TryResolveUkrainianResourcesDirectory();
 
@@ -85,11 +88,15 @@ public sealed class CompileCommand
                 ? FileLocator.ComputeCorpusFingerprint(settings.CorpusDirectory, corpusFiles)
                 : null;
 
+            bool isAutoDetected = autoDetectedCorpusDir is not null &&
+                                  string.Equals(settings.CorpusDirectory, autoDetectedCorpusDir, StringComparison.OrdinalIgnoreCase);
+
+            string corpusTag = isAutoDetected ? " [Auto-detected 'Corpus']" : string.Empty;
             string corpusDisplay = corpusFp.HasValue
-                ? $"{settings.CorpusDirectory} ({corpusFp.Value.FileCount:N0} files, {ConsoleProgressRenderer.FormatBytes(corpusFp.Value.TotalBytes)})"
+                ? $"{settings.CorpusDirectory} ({corpusFp.Value.FileCount:N0} files, {ConsoleProgressRenderer.FormatBytes(corpusFp.Value.TotalBytes)}){corpusTag}"
                 : (string.IsNullOrWhiteSpace(settings.CorpusDirectory)
                     ? "<None> (unweighted frequencies)"
-                    : $"{settings.CorpusDirectory} [0 .txt files found]");
+                    : $"{settings.CorpusDirectory} [0 .txt files found]{corpusTag}");
 
             string cacheStatus = DescribeCacheStatus(settings, existingCache, corpusFp);
             string deployTarget = resourcesDir is not null
@@ -123,7 +130,7 @@ public sealed class CompileCommand
                 settings = InteractiveCompileSettings.CreateDefault(
                     currentSource,
                     _fileLocator.GetOutputPath(currentSource),
-                    existingCache?.CorpusDirectory);
+                    autoDetectedCorpusDir ?? existingCache?.CorpusDirectory);
                 continue;
             }
 
@@ -152,7 +159,10 @@ public sealed class CompileCommand
                 break;
 
             case 3:
-                string dir = _ui.PromptWithDefault("Corpus directory (leave blank to clear)", settings.CorpusDirectory);
+                string defaultDir = string.IsNullOrWhiteSpace(settings.CorpusDirectory)
+                    ? (_fileLocator.TryResolveCorpusDirectory() ?? string.Empty)
+                    : settings.CorpusDirectory;
+                string dir = _ui.PromptWithDefault("Corpus directory (leave blank to clear)", defaultDir);
                 settings.CorpusDirectory = string.IsNullOrWhiteSpace(dir) ? string.Empty : Path.GetFullPath(dir);
                 break;
 

@@ -11,8 +11,8 @@ public interface IMorphologicalAgreementContext
 }
 
 /// <summary>
-/// Optional language-specific plugin scoring grammatical agreement between spelling correction candidates
-/// and surrounding disambiguated syntactic context.
+/// Optional language-specific plugin scoring grammatical agreement and lexical quality features
+/// between spelling correction candidates and surrounding disambiguated syntactic context.
 /// </summary>
 public interface IMorphologicalContextScorer<TTag> where TTag : MorphologicalTag
 {
@@ -30,4 +30,10 @@ public interface IMorphologicalContextScorer<TTag> where TTag : MorphologicalTag
     float ScoreAgreement(
         CorrectionCandidate<TTag> candidate,
         IMorphologicalAgreementContext context);
+
+    /// <summary>
+    /// Returns a normalized penalty in [0, 1] for substandard, archaic, rare, or vulgar lexicon entries
+    /// so standard modern forms win close ranking ties.
+    /// </summary>
+    float ScoreLexicalFeatures(CorrectionCandidate<TTag> candidate) => 0f;
 }

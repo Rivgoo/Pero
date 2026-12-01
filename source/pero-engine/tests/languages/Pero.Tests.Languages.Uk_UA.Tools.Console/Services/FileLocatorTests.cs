@@ -17,9 +17,9 @@ public sealed class FileLocatorTests : IDisposable
         var locator = new FileLocator(_tempRoot);
         locator.BaseDirectory.Should().Be(Path.GetFullPath(_tempRoot));
 
-        // Before Compiled/ exists, compiled finders return empty
         locator.FindCompiledDictionaries().Should().BeEmpty();
         locator.FindCompiledNgramModels().Should().BeEmpty();
+        locator.FindCompiledAnagramIndices().Should().BeEmpty();
         locator.FindTextFiles().Should().BeEmpty();
 
         string rawDict = Path.Combine(_tempRoot, "vesum.txt");
@@ -30,6 +30,7 @@ public sealed class FileLocatorTests : IDisposable
         string dictWithExt = locator.GetOutputPath("custom.perodic");
         string ngramDefault = locator.GetNgramOutputPath();
         string ngramCustom = locator.GetNgramOutputPath("custom_ngrams");
+        string anagramDefault = locator.GetAnagramOutputPath();
         string generatedTests = locator.GetGeneratedTestsOutputPath();
         string cacheDir = locator.GetCacheDirectoryPath();
 
@@ -40,15 +41,35 @@ public sealed class FileLocatorTests : IDisposable
         Path.GetFileName(dictWithExt).Should().Be("custom.perodic");
         Path.GetFileName(ngramDefault).Should().Be(AppConstants.DefaultNgramFileName);
         Path.GetFileName(ngramCustom).Should().Be("custom_ngrams.perongram");
+        Path.GetFileName(anagramDefault).Should().Be(AppConstants.DefaultAnagramFileName);
         Path.GetFileName(generatedTests).Should().Be(AppConstants.DefaultGeneratedTestsFileName);
 
         File.WriteAllBytes(dictOut, [1, 2, 3]);
         File.WriteAllBytes(ngramDefault, [4, 5, 6]);
+        File.WriteAllBytes(anagramDefault, [7, 8, 9]);
 
         locator.FindCompiledDictionaries().Should().ContainSingle().Which.Should().Be(dictOut);
         locator.FindCompiledNgramModels().Should().ContainSingle().Which.Should().Be(ngramDefault);
+        locator.FindCompiledAnagramIndices().Should().ContainSingle().Which.Should().Be(anagramDefault);
 
         ((Action)(() => locator.GetOutputPath(" "))).Should().ThrowExactly<ArgumentException>();
+    }
+
+    [Fact]
+    public void TryResolveCorpusDirectory_DiscoversCorpusFolderInBaseDirectoryAutomatically()
+    {
+        var locator = new FileLocator(_tempRoot);
+        locator.TryResolveCorpusDirectory().Should().BeNull();
+
+        string corpusDir = Path.Combine(_tempRoot, "Corpus");
+        Directory.CreateDirectory(corpusDir);
+
+        // Even before files are added, fallback finds existing Corpus folder
+        locator.TryResolveCorpusDirectory().Should().Be(Path.GetFullPath(corpusDir));
+
+        // When populated with .txt files, resolves immediately
+        File.WriteAllText(Path.Combine(corpusDir, "sample.txt"), "Сучасна українська мова розвивається.");
+        locator.TryResolveCorpusDirectory().Should().Be(Path.GetFullPath(corpusDir));
     }
 
     [Fact]
@@ -93,13 +114,14 @@ public sealed class FileLocatorTests : IDisposable
     }
 
     [Fact]
-    public void TryResolveUkrainianResourcesDirectory_FindsRepositoryLanguageResources()
+    public void TryResolveUkrainianResourcesAndTestsDirectories_FindRepositoryPaths()
     {
         var locator = new FileLocator(AppContext.BaseDirectory);
         string? resourcesDir = locator.TryResolveUkrainianResourcesDirectory();
 
         resourcesDir.Should().NotBeNull();
         File.Exists(Path.Combine(resourcesDir!, "segmentation.json")).Should().BeTrue();
+        locator.TryResolveUkrainianSpellCheckTestsDirectory().Should().NotBeNull();
     }
 
     public void Dispose()

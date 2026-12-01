@@ -10,6 +10,8 @@ public readonly record struct CorpusFingerprint(
 
 public sealed class FileLocator
 {
+    private const string DefaultCorpusDirectoryName = "Corpus";
+
     public FileLocator(string baseDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
@@ -37,12 +39,34 @@ public sealed class FileLocator
             : [];
     }
 
+    public IReadOnlyList<string> FindCompiledAnagramIndices()
+    {
+        string compiledDir = GetCompiledDirectoryPath();
+        return Directory.Exists(compiledDir)
+            ? Directory.GetFiles(compiledDir, AppConstants.AnagramFileExtension)
+            : [];
+    }
+
     public IReadOnlyList<string> GetCorpusFiles(string directoryPath)
     {
         if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
             return [];
 
         return Directory.GetFiles(directoryPath, AppConstants.TextFileExtension, SearchOption.AllDirectories);
+    }
+
+    public string? TryResolveCorpusDirectory()
+    {
+        string? fromBase = FindCorpusDirectoryInRoot(BaseDirectory, requireTextFiles: true);
+        if (fromBase is not null)
+            return fromBase;
+
+        string? fromAppBase = FindCorpusDirectoryInRoot(AppContext.BaseDirectory, requireTextFiles: true);
+        if (fromAppBase is not null)
+            return fromAppBase;
+
+        return FindCorpusDirectoryInRoot(BaseDirectory, requireTextFiles: false)
+            ?? FindCorpusDirectoryInRoot(AppContext.BaseDirectory, requireTextFiles: false);
     }
 
     public static CorpusFingerprint ComputeCorpusFingerprint(string corpusDirectory, IReadOnlyList<string> corpusFiles)
@@ -96,6 +120,20 @@ public sealed class FileLocator
         return Path.Combine(compiledDir, candidate);
     }
 
+    public string GetAnagramOutputPath(string? customFileName = null)
+    {
+        string compiledDir = EnsureCompiledDirectory();
+        string candidate = string.IsNullOrWhiteSpace(customFileName)
+            ? AppConstants.DefaultAnagramFileName
+            : Path.GetFileName(customFileName.Trim());
+
+        string extension = AppConstants.AnagramFileExtension.TrimStart('*');
+        if (!candidate.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            candidate = $"{Path.GetFileNameWithoutExtension(candidate)}{extension}";
+
+        return Path.Combine(compiledDir, candidate);
+    }
+
     public string GetGeneratedTestsOutputPath() =>
         Path.Combine(EnsureCompiledDirectory(), AppConstants.DefaultGeneratedTestsFileName);
 
@@ -111,12 +149,23 @@ public sealed class FileLocator
 
     public string? TryResolveUkrainianResourcesDirectory()
     {
-        string? fromBase = WalkUpForUkrainianResources(BaseDirectory);
+        string? fromBase = WalkUpForRelativeDirectory(BaseDirectory, ["src", "languages", "Pero.Languages.Uk_UA", "Resources"])
+            ?? WalkUpForRelativeDirectory(BaseDirectory, ["Pero.Languages.Uk_UA", "Resources"])
+            ?? WalkUpForRelativeDirectory(BaseDirectory, ["source", "pero-engine", "src", "languages", "Pero.Languages.Uk_UA", "Resources"]);
+
         if (fromBase is not null)
             return fromBase;
 
-        return WalkUpForUkrainianResources(AppContext.BaseDirectory);
+        return WalkUpForRelativeDirectory(AppContext.BaseDirectory, ["src", "languages", "Pero.Languages.Uk_UA", "Resources"])
+            ?? WalkUpForRelativeDirectory(AppContext.BaseDirectory, ["Pero.Languages.Uk_UA", "Resources"])
+            ?? WalkUpForRelativeDirectory(AppContext.BaseDirectory, ["source", "pero-engine", "src", "languages", "Pero.Languages.Uk_UA", "Resources"]);
     }
+
+    public string? TryResolveUkrainianBenchmarkTestsDirectory() =>
+        WalkUpForUkrainianTestSubdirectory("Benchmarks");
+
+    public string? TryResolveUkrainianSpellCheckTestsDirectory() =>
+        WalkUpForUkrainianTestSubdirectory("SpellChecking");
 
     private string EnsureCompiledDirectory()
     {
@@ -125,30 +174,93 @@ public sealed class FileLocator
         return compiledDir;
     }
 
-    private static string? WalkUpForUkrainianResources(string startDirectory)
+    private string? WalkUpForUkrainianTestSubdirectory(string leafFolder)
+    {
+        string? resolved = WalkUpForRelativeDirectory(
+            BaseDirectory,
+            ["tests", "languages", "Pero.Tests.Languages.Uk_UA", "TestCases", "uk-UA", leafFolder]);
+
+        if (resolved is not null)
+            return resolved;
+
+        resolved = WalkUpForRelativeDirectory(
+            BaseDirectory,
+            ["source", "pero-engine", "tests", "languages", "Pero.Tests.Languages.Uk_UA", "TestCases", "uk-UA", leafFolder]);
+
+        if (resolved is not null)
+            return resolved;
+
+        resolved = WalkUpForRelativeDirectory(
+            AppContext.BaseDirectory,
+            ["tests", "languages", "Pero.Tests.Languages.Uk_UA", "TestCases", "uk-UA", leafFolder]);
+
+        if (resolved is not null)
+            return resolved;
+
+        return WalkUpForRelativeDirectory(
+            AppContext.BaseDirectory,
+            ["source", "pero-engine", "tests", "languages", "Pero.Tests.Languages.Uk_UA", "TestCases", "uk-UA", leafFolder]);
+    }
+
+    private static string? FindCorpusDirectoryInRoot(string rootDirectory, bool requireTextFiles)
+    {
+        if (string.IsNullOrWhiteSpace(rootDirectory) || !Directory.Exists(rootDirectory))
+            return null;
+
+        string exactCandidate = Path.Combine(rootDirectory, DefaultCorpusDirectoryName);
+        if (Directory.Exists(exactCandidate) && (!requireTextFiles || ContainsAnyTextFile(exactCandidate)))
+            return Path.GetFullPath(exactCandidate);
+
+        try
+        {
+            foreach (string subDir in Directory.EnumerateDirectories(rootDirectory))
+            {
+                string name = Path.GetFileName(subDir);
+                if (string.Equals(name, DefaultCorpusDirectoryName, StringComparison.OrdinalIgnoreCase) &&
+                    (!requireTextFiles || ContainsAnyTextFile(subDir)))
+                {
+                    return Path.GetFullPath(subDir);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return null;
+    }
+
+    private static bool ContainsAnyTextFile(string directoryPath)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(directoryPath, AppConstants.TextFileExtension, SearchOption.AllDirectories).Any();
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static string? WalkUpForRelativeDirectory(string startDirectory, string[] segments)
     {
         var current = new DirectoryInfo(Path.GetFullPath(startDirectory));
 
-        for (int depth = 0; depth < 8 && current is not null; depth++)
+        for (int depth = 0; depth < 10 && current is not null; depth++)
         {
-            string direct = Path.Combine(current.FullName, "src", "languages", "Pero.Languages.Uk_UA", "Resources");
-            if (Directory.Exists(direct))
-                return direct;
+            string candidate = current.FullName;
+            for (int s = 0; s < segments.Length; s++)
+                candidate = Path.Combine(candidate, segments[s]);
 
-            string sibling = Path.Combine(current.FullName, "Pero.Languages.Uk_UA", "Resources");
-            if (Directory.Exists(sibling))
-                return sibling;
-
-            string fromRepoRoot = Path.Combine(
-                current.FullName,
-                "source",
-                "pero-engine",
-                "src",
-                "languages",
-                "Pero.Languages.Uk_UA",
-                "Resources");
-            if (Directory.Exists(fromRepoRoot))
-                return fromRepoRoot;
+            if (Directory.Exists(candidate))
+                return candidate;
 
             current = current.Parent;
         }

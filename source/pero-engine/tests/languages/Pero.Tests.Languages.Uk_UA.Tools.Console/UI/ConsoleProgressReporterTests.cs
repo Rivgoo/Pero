@@ -27,19 +27,24 @@ public sealed class ConsoleProgressReporterTests
         fstOnly.Values.Sum().Should().BeApproximately(1.0d, 1e-9);
         fstOnly.Should().HaveCount(7);
 
+        IReadOnlyDictionary<string, double> testGenWeights = ConsoleProgressReporter.CreateTestGenerationPhaseWeights();
+        testGenWeights.Values.Sum().Should().BeApproximately(1.0d, 1e-9);
+        testGenWeights.Should().HaveCount(2);
+
         ((Action)(() => _ = new ConsoleProgressReporter(null!))).Should().ThrowExactly<ArgumentNullException>();
     }
 
     [Fact]
-    public void Report_CorpusFstAndNgramPhases_RenderExpectedProgressSummaries()
+    public void Report_CorpusFstNgramAndTestGenerationPhases_RenderExpectedProgressSummaries()
     {
         TextWriter originalOut = System.Console.Out;
         using var fstWriter = new StringWriter();
         using var ngramWriter = new StringWriter();
+        using var testGenWriter = new StringWriter();
 
         try
         {
-            // 1. FST Reporter (including CorpusFreq step)
+            // 1. FST Reporter
             System.Console.SetOut(fstWriter);
             var fstReporter = new ConsoleProgressReporter(
                 ConsoleProgressReporter.CreateFstPhaseWeights(includeCorpusFrequencies: true),
@@ -60,7 +65,7 @@ public sealed class ConsoleProgressReporterTests
             fstOutput.Should().Contain("Compressing Format v2 (.perodic)");
             fstOutput.Should().Contain("FST Compilation Complete");
 
-            // 2. N-gram Reporter (including SpillingChunk + Completed)
+            // 2. N-gram Reporter
             System.Console.SetOut(ngramWriter);
             var ngramReporter = new ConsoleProgressReporter();
 
@@ -78,6 +83,18 @@ public sealed class ConsoleProgressReporterTests
             ngramOutput.Should().Contain("[Phase 3/4] Merging & Indexing Trigrams");
             ngramOutput.Should().Contain("[Phase 4/4] Quantizing & Writing Format v2 (.perongram)");
             ngramOutput.Should().Contain("N-gram Model Build Complete");
+
+            // 3. Test Generation Reporter
+            System.Console.SetOut(testGenWriter);
+            var testReporter = new ConsoleProgressReporter(ConsoleProgressReporter.CreateTestGenerationPhaseWeights());
+            testReporter.Report(new TestGenerationProgress(TestGenerationPhase.HarvestingCorpus, 1, 25, 100, 20, 250, 1000, 40, 200, 48 * 1024 * 1024));
+            testReporter.Report(new TestGenerationProgress(TestGenerationPhase.WritingOutput, 2, 100, 100, 85, 1000, 1000, 200, 200, 48 * 1024 * 1024));
+            testReporter.Report(new TestGenerationProgress(TestGenerationPhase.Completed, 2, 100, 100, 85, 1000, 1000, 200, 200, 48 * 1024 * 1024));
+
+            string testGenOutput = testGenWriter.ToString();
+            testGenOutput.Should().Contain("[Phase 1/2] Harvesting Diverse Corpus Tests");
+            testGenOutput.Should().Contain("[Phase 2/2] Serializing JSON Test Suites");
+            testGenOutput.Should().Contain("Test Suite Generation Complete");
         }
         finally
         {

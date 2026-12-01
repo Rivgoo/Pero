@@ -51,7 +51,11 @@ public sealed class BuildNgramsCommand
         List<string> dictNames = [.. dictFiles.Select(static f => $"{Path.GetFileName(f)} ({ConsoleProgressRenderer.FormatBytes(new FileInfo(f).Length)})")];
         string selectedDictPath = dictFiles[_ui.SelectOption("Select a v2 dictionary for vocabulary filtering", dictNames)];
 
-        string? suggestedCorpus = TryGetCachedCorpusDirectory();
+        string? autoCorpus = _fileLocator.TryResolveCorpusDirectory();
+        if (autoCorpus is not null)
+            _ui.ShowSuccess($"Auto-detected 'Corpus' directory in launch root: {autoCorpus}");
+
+        string? suggestedCorpus = autoCorpus ?? TryGetCachedCorpusDirectory();
         string corpusDir = _ui.PromptWithDefault("Enter path to corpus directory", suggestedCorpus ?? string.Empty);
 
         IReadOnlyList<string> corpusFiles = _fileLocator.GetCorpusFiles(corpusDir);
@@ -161,7 +165,10 @@ public sealed class BuildNgramsCommand
                 break;
 
             case 2:
-                string nextDir = _ui.PromptWithDefault("Corpus directory", settings.CorpusDirectory);
+                string defaultDir = string.IsNullOrWhiteSpace(settings.CorpusDirectory)
+                    ? (_fileLocator.TryResolveCorpusDirectory() ?? string.Empty)
+                    : settings.CorpusDirectory;
+                string nextDir = _ui.PromptWithDefault("Corpus directory", defaultDir);
                 if (_fileLocator.GetCorpusFiles(nextDir).Count == 0)
                 {
                     _ui.ShowError("Specified directory contains no .txt corpus files.");

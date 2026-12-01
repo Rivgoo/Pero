@@ -13,6 +13,7 @@ public sealed class Application
     [
         "Compile raw text dictionary to binary Format v2 (.perodic)",
         "Build N-gram model from corpus Format v2 (.perongram)",
+        "Build Anagram Index from dictionary Format v1 (.peroanagram)",
         "Load binary dictionary and analyze words",
         "Measure dictionary memory usage",
         "Run dictionary performance stress test",
@@ -23,10 +24,11 @@ public sealed class Application
 
     private readonly ConsoleInterface _ui;
     private readonly CompileCommand _compileCommand;
+    private readonly BuildNgramsCommand _buildNgramsCommand;
+    private readonly BuildAnagramIndexCommand _buildAnagramCommand;
     private readonly AnalyzeCommand _analyzeCommand;
     private readonly MemoryUsageCommand _memoryUsageCommand;
     private readonly StressTestCommand _stressTestCommand;
-    private readonly BuildNgramsCommand _buildNgramsCommand;
     private readonly AnalyzeNgramCommand _analyzeNgramCommand;
     private readonly GenerateTestsCommand _generateTestsCommand;
 
@@ -45,9 +47,11 @@ public sealed class Application
         var ngramCounter = new NgramCounter();
         var ngramCompressor = new NgramCompressor();
         var builderFacade = new NgramBuilderFacade(ngramCounter, ngramCompressor, logger);
+        var anagramCompiler = new AnagramIndexCompiler();
 
         _compileCommand = new CompileCommand(_ui, fileLocator, compilerFacade);
         _buildNgramsCommand = new BuildNgramsCommand(_ui, fileLocator, builderFacade);
+        _buildAnagramCommand = new BuildAnagramIndexCommand(_ui, fileLocator, anagramCompiler);
         _analyzeCommand = new AnalyzeCommand(_ui, fileLocator);
         _memoryUsageCommand = new MemoryUsageCommand(_ui, fileLocator);
         _stressTestCommand = new StressTestCommand(_ui, fileLocator);
@@ -59,7 +63,7 @@ public sealed class Application
     {
         while (true)
         {
-            _ui.ShowHeader("Pero Dictionary & N-gram Tools (Format v2)");
+            _ui.ShowHeader("Pero Dictionary, N-gram & Anagram Tools");
 
             int selection = _ui.SelectOption("Choose an action", _menuOptions);
 
@@ -72,21 +76,24 @@ public sealed class Application
                     _buildNgramsCommand.Execute();
                     break;
                 case 2:
-                    _analyzeCommand.Execute();
+                    _buildAnagramCommand.Execute();
                     break;
                 case 3:
-                    _memoryUsageCommand.Execute();
+                    _analyzeCommand.Execute();
                     break;
                 case 4:
-                    _stressTestCommand.Execute();
+                    _memoryUsageCommand.Execute();
                     break;
                 case 5:
-                    _analyzeNgramCommand.Execute();
+                    _stressTestCommand.Execute();
                     break;
                 case 6:
-                    _generateTestsCommand.Execute();
+                    _analyzeNgramCommand.Execute();
                     break;
                 case 7:
+                    _generateTestsCommand.Execute();
+                    break;
+                case 8:
                     _ui.ShowMessage("Exiting...");
                     return;
             }

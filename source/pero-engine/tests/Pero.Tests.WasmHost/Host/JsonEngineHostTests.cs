@@ -19,7 +19,6 @@ public sealed class JsonEngineHostTests
     {
         using var host = new JsonEngineHost();
 
-        // Uninitialized checks preserve RequestId
         HostAnalyzeResponseDto uninitAnalyze = Deserialize(
             host.Analyze("""{"requestId":"an-1","text":"Привіт","languageCode":"uk-UA"}"""),
             HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
@@ -54,7 +53,6 @@ public sealed class JsonEngineHostTests
         uninitLex.RequestId.Should().Be("ul-1");
         uninitLex.Error!.Code.Should().Be("Language.NotInitialized");
 
-        // Truncated/invalid JSON & empty payload preserve extracted requestId when JSON parses, or return Transport error
         HostAnalyzeResponseDto emptyPayload = Deserialize(host.Analyze("   "), HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
         emptyPayload.Error!.Code.Should().Be("Transport.EmptyPayload");
 
@@ -64,7 +62,6 @@ public sealed class JsonEngineHostTests
         HostAnalyzeResponseDto badJson = Deserialize(host.Analyze("""{"requestId":"bad-1","text": """), HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
         badJson.Error!.Code.Should().Be("Transport.InvalidJson");
 
-        // Complete valid JSON missing required property ("text" or wrong type) triggers JsonException after TryExtractRequestId reads requestId!
         HostAnalyzeResponseDto typeMismatchWithReqId = Deserialize(
             host.Analyze("""{"requestId":"req-preserve-99","text":12345,"languageCode":"uk-UA"}"""),
             HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
@@ -97,14 +94,12 @@ public sealed class JsonEngineHostTests
         firstAttempt.IsSuccess.Should().BeFalse();
         firstAttempt.Error!.Code.Should().Be("Resource.Missing");
 
-        // Second attempt recovers cleanly and forwards degraded N-gram warning DTO!
         HostInitializeResponseDto retryAttempt = Deserialize(
             await retryHost.InitializeAsync(),
             HostJsonContext.RelaxedContext.HostInitializeResponseDto);
         retryAttempt.IsSuccess.Should().BeTrue();
-        retryAttempt.Warnings.Should().ContainSingle().Which.Code.Should().Be("UK_NGRAM_MISSING");
+        retryAttempt.Warnings.Should().Contain(w => w.Code == "UK_NGRAM_MISSING");
 
-        // Concurrent single-flight test
         int packBuilds = 0;
         using var concurrentHost = new JsonEngineHost(
             () => new CountingUkrainianPack(() => Interlocked.Increment(ref packBuilds)),
@@ -134,22 +129,19 @@ public sealed class JsonEngineHostTests
         initResp.IsSuccess.Should().BeTrue();
         initResp.Language!.Code.Should().Be("uk-UA");
         initResp.Language.EntryCount.Should().BeGreaterThan(0u);
-        initResp.Language.Rules.Should().HaveCount(41);
+        initResp.Language.Rules.Should().HaveCount(50);
 
-        // Re-init with updated options updates user lexicon cleanly
         HostInitializeResponseDto reinitResp = Deserialize(
             await host.InitializeAsync("""{"enableDebugLogging":true,"userLexiconWords":["Спецтермін","ДругийТермін"]}"""),
             HostJsonContext.RelaxedContext.HostInitializeResponseDto);
         reinitResp.IsSuccess.Should().BeTrue();
         host.SetDebugLogging(false);
 
-        // Catalog
         HostCatalogResponseDto catalog = Deserialize(host.GetCatalog(), HostJsonContext.RelaxedContext.HostCatalogResponseDto);
         catalog.IsSuccess.Should().BeTrue();
         catalog.RegisteredLanguages.Should().Contain("uk-UA");
-        catalog.Languages.Should().ContainSingle().Which.Rules.Should().HaveCount(41);
+        catalog.Languages.Should().ContainSingle().Which.Rules.Should().HaveCount(50);
 
-        // Analyze (telemetry off -> null; telemetry on -> populated; user lexicon word skipped)
         HostAnalyzeResponseDto analyzeNoTel = Deserialize(
             host.Analyze("""{"requestId":"a1","text":"Спецтермін і 10–20.","languageCode":"uk-UA","includeTelemetry":false}"""),
             HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
@@ -165,7 +157,6 @@ public sealed class JsonEngineHostTests
         analyzeWithTel.Telemetry!.TimingsMs.Should().ContainKey("Pipeline.Total");
         analyzeWithTel.Diagnostics.Should().ContainSingle().Which.RuleId.Should().Be("UK_UA_SPELLING_ERROR");
 
-        // Invalid LanguageCode & Profile validation errors preserve RequestId
         HostAnalyzeResponseDto badLang = Deserialize(
             host.Analyze("""{"requestId":"a3","text":"тест","languageCode":"bad!"}"""),
             HostJsonContext.RelaxedContext.HostAnalyzeResponseDto);
@@ -178,7 +169,6 @@ public sealed class JsonEngineHostTests
         badProfile.RequestId.Should().Be("a4");
         badProfile.Error!.Code.Should().Be("Profile.InvalidCategory");
 
-        // Inspect
         HostInspectResponseDto inspect = Deserialize(
             host.Inspect("""{"requestId":"i1","text":"\uFEFFМаленькаЛітера прaво.","languageCode":"uk-UA"}"""),
             HostJsonContext.RelaxedContext.HostInspectResponseDto);
@@ -189,7 +179,6 @@ public sealed class JsonEngineHostTests
         inspect.SuppressedDiagnostics.Should().Contain(s => s.Diagnostic.RuleId == "UK_UA_CASE_MIXED");
         inspect.SpellCheckTraces.Should().Contain(t => t.Word == "прaво" && t.SkippedAsClaimed);
 
-        // LookupWord (with paradigm & without paradigm & missing)
         HostLookupWordResponseDto lookupWithPara = Deserialize(
             host.LookupWord("""{"requestId":"l1","languageCode":"uk-UA","word":"книги","includeParadigm":true}"""),
             HostJsonContext.RelaxedContext.HostLookupWordResponseDto);
@@ -209,7 +198,6 @@ public sealed class JsonEngineHostTests
         lookupMissing.IsSuccess.Should().BeFalse();
         lookupMissing.Error!.Code.Should().Be("Lexicon.WordNotFound");
 
-        // UpdateUserLexicon (Add, Remove, ReplaceAll, Clear, InvalidOperation)
         HostUserLexiconResponseDto addRes = Deserialize(
             host.UpdateUserLexicon("""{"requestId":"u1","languageCode":"uk-UA","words":["Неологізм"],"operation":"Add"}"""),
             HostJsonContext.RelaxedContext.HostUserLexiconResponseDto);
@@ -237,7 +225,6 @@ public sealed class JsonEngineHostTests
         badOpRes.IsSuccess.Should().BeFalse();
         badOpRes.Error!.Code.Should().Be("Lexicon.InvalidOperation");
 
-        // Dispose idempotently and verify post-dispose Engine.Disposed
         host.Dispose();
         host.Dispose();
 

@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <IsTestLibrary>true</IsTestLibrary>
+    <IsTestProject>false</IsTestProject>
   </PropertyGroup>
 
   <ItemGroup>

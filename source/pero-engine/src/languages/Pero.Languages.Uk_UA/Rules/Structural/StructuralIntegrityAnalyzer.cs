@@ -1,14 +1,15 @@
 using Pero.Core.Diagnostics;
 using Pero.Core.Document;
 using Pero.Core.Pipeline;
+using Pero.Core.Text;
 using Pero.Engine.Analysis;
-using Pero.Engine.Structure;
 
 namespace Pero.Languages.Uk_UA.Rules.Structural;
 
 /// <summary>
 /// Paragraph-scoped structural integrity analyzer validating paired brackets and quotes across multi-sentence blocks,
-/// catching unmatched closing delimiters, and supporting both Ukrainian („“) and English (“”) curly quote conventions.
+/// catching unmatched closing delimiters, reversed guillemets (»слово«, TYP-L02), mixed quote style pairs
+/// («слово", TYP-L01), and supporting both Ukrainian („“) and English (“”) curly quote conventions.
 /// </summary>
 public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
 {
@@ -33,7 +34,8 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
     [
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.StructuralUnmatchedOpenId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.StructuralUnmatchedCloseId),
-        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.StructuralUnpairedQuoteId)
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.StructuralUnpairedQuoteId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctReversedOrMixedQuotesId)
     ];
 
     protected override void Execute(Paragraph paragraph, IAnalysisContext context, IDiagnosticCollector collector)
@@ -41,17 +43,22 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
         var bracketStack = new Stack<(char OpenChar, Token Token)>();
         var doubleQuotes = new List<Token>();
         var singleQuotes = new List<Token>();
+        var skippedIndices = new HashSet<int>();
 
         IReadOnlyList<Token> tokens = paragraph.Tokens;
         for (int i = 0; i < tokens.Count; i++)
         {
+            if (skippedIndices.Contains(i))
+                continue;
+
             Token token = tokens[i];
             if (token.Kind is not TokenKind.Punctuation and not TokenKind.Symbol || token.Text.Length != 1)
                 continue;
 
-            ProcessCharToken(token, tokens, i, bracketStack, doubleQuotes, singleQuotes, collector);
+            ProcessCharToken(token, tokens, i, bracketStack, doubleQuotes, singleQuotes, skippedIndices, context, collector);
         }
 
+        ResolveMixedTypographicAndStraightQuotes(bracketStack, doubleQuotes, tokens, paragraph.TokenStartIndex, collector);
         FinalizeUnmatchedOpenBrackets(bracketStack, collector);
         FinalizeQuoteChecks(doubleQuotes, singleQuotes, tokens, paragraph.TokenStartIndex, collector);
     }
@@ -63,6 +70,8 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
         Stack<(char OpenChar, Token Token)> bracketStack,
         List<Token> doubleQuotes,
         List<Token> singleQuotes,
+        HashSet<int> skippedIndices,
+        IAnalysisContext context,
         IDiagnosticCollector collector)
     {
         char c = token.Text[0];
@@ -89,6 +98,10 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
             {
                 bracketStack.Pop();
             }
+            else if (c == '»' && TryPairReversedGuillemets(paragraphTokens, localIndex, skippedIndices, context, collector))
+            {
+                return;
+            }
             else if (TryPopMatchingFromStack(bracketStack, c, out List<(char OpenChar, Token Token)>? skippedOpens))
             {
                 foreach (var unmatchedOpen in skippedOpens!)
@@ -110,6 +123,95 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
 
         if (c == '\'' && IsLikelyQuote(paragraphTokens, localIndex))
             singleQuotes.Add(token);
+    }
+
+    private bool TryPairReversedGuillemets(
+        IReadOnlyList<Token> tokens,
+        int openIndex,
+        HashSet<int> skippedIndices,
+        IAnalysisContext context,
+        IDiagnosticCollector collector)
+    {
+        // Look ahead for a matching reversed '«' that is NOT closed by a subsequent '»'
+        for (int j = openIndex + 1; j < tokens.Count; j++)
+        {
+            if (tokens[j].Text == "»")
+                return false;
+
+            if (tokens[j].Text != "«")
+                continue;
+
+            bool followedByClosingGuillemet = false;
+            for (int k = j + 1; k < tokens.Count; k++)
+            {
+                if (tokens[k].Text == "»")
+                {
+                    followedByClosingGuillemet = true;
+                    break;
+                }
+            }
+
+            if (followedByClosingGuillemet)
+                return false;
+
+            skippedIndices.Add(j);
+
+            if (collector.IsRuleEnabled(UkrainianRuleCatalog.PunctReversedOrMixedQuotesId))
+            {
+                Token wrongOpen = tokens[openIndex];
+                Token wrongClose = tokens[j];
+                var fullSpan = TextSpan.FromBounds(wrongOpen.Span.Start, wrongClose.Span.End);
+                var swapFix = new SuggestedFix(
+                    FixKind.Replace,
+                    [new TextEdit(wrongOpen.Span, "«"), new TextEdit(wrongClose.Span, "»")],
+                    confidence: 0.92f);
+
+                RuleDescriptor rule = GetRule(UkrainianRuleCatalog.PunctReversedOrMixedQuotesId);
+                collector.Report(DiagnosticFactory.FromSpan(
+                    rule,
+                    fullSpan,
+                    context.Document.NormalizedText,
+                    [swapFix],
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["char"] = "»...«" },
+                    0.92f,
+                    Name));
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ResolveMixedTypographicAndStraightQuotes(
+        Stack<(char OpenChar, Token Token)> bracketStack,
+        List<Token> doubleQuotes,
+        IReadOnlyList<Token> paragraphTokens,
+        int paragraphTokenOffset,
+        IDiagnosticCollector collector)
+    {
+        if (bracketStack.Count == 0 || doubleQuotes.Count % 2 == 0)
+            return;
+
+        if (!bracketStack.TryPeek(out var top) || top.OpenChar is not ('«' or '„' or '“'))
+            return;
+
+        Token straight = doubleQuotes[^1];
+        if (straight.Span.Start <= top.Token.Span.End)
+            return;
+
+        int localIdx = straight.DocumentIndex - paragraphTokenOffset;
+        Token? prev = (uint)(localIdx - 1) < (uint)paragraphTokens.Count ? paragraphTokens[localIdx - 1] : null;
+        if (prev is null || prev.IsWhitespaceOrNewLine)
+            return;
+
+        // Confirmed mixed pair: opening « / „ / “ closed by straight "
+        bracketStack.Pop();
+        doubleQuotes.RemoveAt(doubleQuotes.Count - 1);
+
+        string expectedClose = _bracketPairs[top.OpenChar].ToString();
+        var args = new Dictionary<string, string>(StringComparer.Ordinal) { ["char"] = "\"" };
+        ReportReplacement(collector, straight, UkrainianRuleCatalog.PunctReversedOrMixedQuotesId, expectedClose, args, confidence: 0.92f);
     }
 
     private void FinalizeUnmatchedOpenBrackets(

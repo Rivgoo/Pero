@@ -13,7 +13,13 @@ public sealed class SymSpellOptions
         float repeatedCharDeletionCost = 0.15f,
         float transpositionCost = 0.40f,
         float singleCharSplitCost = 0.75f,
-        float multiCharSplitCost = 0.40f)
+        float multiCharSplitCost = 0.40f,
+        float crossHandTranspositionCost = 0.28f,
+        float fatFingerDeletionCost = 0.25f,
+        float collinearGlideDeletionCost = 0.22f,
+        float edgeNoiseDeletionCost = 0.24f,
+        IReadOnlySet<char>? leftEdgeNoiseChars = null,
+        IReadOnlySet<char>? rightEdgeNoiseChars = null)
     {
         Guard.InRange(maxWordLength, 1, 64);
         Guard.Positive(minSplitWordLength);
@@ -24,6 +30,10 @@ public sealed class SymSpellOptions
         Guard.NonNegative(transpositionCost);
         Guard.NonNegative(singleCharSplitCost);
         Guard.NonNegative(multiCharSplitCost);
+        Guard.NonNegative(crossHandTranspositionCost);
+        Guard.NonNegative(fatFingerDeletionCost);
+        Guard.NonNegative(collinearGlideDeletionCost);
+        Guard.NonNegative(edgeNoiseDeletionCost);
 
         MaxWordLength = maxWordLength;
         MinSplitWordLength = minSplitWordLength;
@@ -34,6 +44,12 @@ public sealed class SymSpellOptions
         TranspositionCost = transpositionCost;
         SingleCharSplitCost = singleCharSplitCost;
         MultiCharSplitCost = multiCharSplitCost;
+        CrossHandTranspositionCost = crossHandTranspositionCost;
+        FatFingerDeletionCost = fatFingerDeletionCost;
+        CollinearGlideDeletionCost = collinearGlideDeletionCost;
+        EdgeNoiseDeletionCost = edgeNoiseDeletionCost;
+        LeftEdgeNoiseChars = leftEdgeNoiseChars;
+        RightEdgeNoiseChars = rightEdgeNoiseChars;
     }
 
     public int MaxWordLength { get; }
@@ -45,4 +61,10 @@ public sealed class SymSpellOptions
     public float TranspositionCost { get; }
     public float SingleCharSplitCost { get; }
     public float MultiCharSplitCost { get; }
+    public float CrossHandTranspositionCost { get; }
+    public float FatFingerDeletionCost { get; }
+    public float CollinearGlideDeletionCost { get; }
+    public float EdgeNoiseDeletionCost { get; }
+    public IReadOnlySet<char>? LeftEdgeNoiseChars { get; }
+    public IReadOnlySet<char>? RightEdgeNoiseChars { get; }
 }

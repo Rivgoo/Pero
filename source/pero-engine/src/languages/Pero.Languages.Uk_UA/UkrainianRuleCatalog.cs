@@ -5,24 +5,31 @@ using Pero.Core.Identity;
 namespace Pero.Languages.Uk_UA;
 
 /// <summary>
-/// Single authoritative catalog of all Ukrainian rule identifiers, categories, default severities,
+/// Single authoritative catalog of all 50 Ukrainian rule identifiers, categories, default severities,
 /// scopes, and sweep-line arbitration priorities.
 /// </summary>
 public static class UkrainianRuleCatalog
 {
     public static readonly RuleId SpellingErrorId = new("UK_UA_SPELLING_ERROR");
     public static readonly RuleId SpellingUnknownWordId = new("UK_UA_SPELLING_UNKNOWN_WORD");
+    public static readonly RuleId SpellingRealWordId = new("UK_UA_SPELLING_REAL_WORD");
 
+    public static readonly RuleId ArtifactMojibakeId = new("UK_UA_ARTIFACT_MOJIBAKE");
+    public static readonly RuleId ArtifactHtmlEntityId = new("UK_UA_ARTIFACT_HTML_ENTITY");
     public static readonly RuleId ArtifactWrongLayoutId = new("UK_UA_ARTIFACT_WRONG_LAYOUT");
+    public static readonly RuleId ArtifactRussianLayoutId = new("UK_UA_ARTIFACT_RUSSIAN_LAYOUT");
     public static readonly RuleId ArtifactHomoglyphId = new("UK_UA_ARTIFACT_HOMOGLYPH");
     public static readonly RuleId ArtifactOcrDigitId = new("UK_UA_ARTIFACT_OCR_DIGIT");
     public static readonly RuleId ArtifactStraySymbolId = new("UK_UA_ARTIFACT_STRAY_SYMBOL");
     public static readonly RuleId ArtifactSpacedWordId = new("UK_UA_ARTIFACT_SPACED_WORD");
+    public static readonly RuleId ArtifactTransliterationId = new("UK_UA_ARTIFACT_TRANSLITERATION");
 
     public static readonly RuleId SpacingPdfHyphenationId = new("UK_UA_SPACING_PDF_HYPHENATION");
     public static readonly RuleId SpacingCamelCaseId = new("UK_UA_SPACING_CAMEL_CASE");
     public static readonly RuleId SpacingGluedWordsId = new("UK_UA_SPACING_GLUED_WORDS");
+    public static readonly RuleId SpacingShiftedBoundaryId = new("UK_UA_SPACING_SHIFTED_BOUNDARY");
     public static readonly RuleId SpacingSplitWordId = new("UK_UA_SPACING_SPLIT_WORD");
+    public static readonly RuleId SpacingStutterFragmentId = new("UK_UA_SPACING_STUTTER_FRAGMENT");
     public static readonly RuleId SpacingMultipleSpacesId = new("UK_UA_SPACING_MULTIPLE_SPACES");
     public static readonly RuleId SpacingTrailingWhitespaceId = new("UK_UA_SPACING_TRAILING_WHITESPACE");
 
@@ -36,6 +43,8 @@ public static class UkrainianRuleCatalog
     public static readonly RuleId PunctSpaceBeforeId = new("UK_UA_PUNCT_SPACE_BEFORE");
     public static readonly RuleId PunctMissingSpaceAfterId = new("UK_UA_PUNCT_MISSING_SPACE_AFTER");
     public static readonly RuleId PunctDoubleId = new("UK_UA_PUNCT_DOUBLE");
+    public static readonly RuleId PunctMalformedEllipsisId = new("UK_UA_PUNCT_MALFORMED_ELLIPSIS");
+    public static readonly RuleId PunctReversedOrMixedQuotesId = new("UK_UA_PUNCT_REVERSED_OR_MIXED_QUOTES");
     public static readonly RuleId PunctExcessiveExclamationId = new("UK_UA_PUNCT_EXCESSIVE_EXCLAMATION");
     public static readonly RuleId PunctExcessiveQuestionId = new("UK_UA_PUNCT_EXCESSIVE_QUESTION");
     public static readonly RuleId PunctSpaceBeforeApostropheId = new("UK_UA_PUNCT_SPACE_BEFORE_APOSTROPHE");
@@ -61,27 +70,36 @@ public static class UkrainianRuleCatalog
 
     public static IReadOnlyList<RuleDescriptor> AllRules { get; } =
     [
-        // Tier 1: High-Confidence Artifacts & Layout (80-99)
+        // Tier 1A: Encoding & Markup Corruption (96-99)
+        new(ArtifactMojibakeId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 97),
+        new(ArtifactHtmlEntityId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 96),
+
+        // Tier 1B: High-Confidence Artifacts & Layout (80-95)
         new(ArtifactWrongLayoutId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 95),
+        new(ArtifactRussianLayoutId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 93),
         new(ArtifactHomoglyphId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 92),
         new(ArtifactOcrDigitId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 90),
         new(SpacingPdfHyphenationId, DiagnosticCategory.Spacing, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 88),
         new(ArtifactSpacedWordId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 85),
+        new(ArtifactTransliterationId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 84),
         new(ArtifactStraySymbolId, DiagnosticCategory.Artifact, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 82),
 
         // Tier 2: Word Boundaries & Compounds (70-79)
         new(SpacingCamelCaseId, DiagnosticCategory.Spacing, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 78),
         new(SpacingGluedWordsId, DiagnosticCategory.Spacing, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 76),
+        new(SpacingShiftedBoundaryId, DiagnosticCategory.Spacing, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 75),
         new(SpacingSplitWordId, DiagnosticCategory.Spacing, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 74),
+        new(SpacingStutterFragmentId, DiagnosticCategory.Spacing, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 73),
 
-        // Tier 3: Grammar, Duplication & Script-Specific Numerals (50-69)
+        // Tier 3: Grammar, Duplication, Real-Word & Script-Specific Numerals (50-69)
         new(DuplicationPhraseId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 65),
         new(DuplicationWordId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 62),
         new(NumWrongEndingId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 58),
         new(NumMissingHyphenEndingId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 56),
+        new(SpellingRealWordId, DiagnosticCategory.Spelling, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 54),
         new(NumRomanCyrillicId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 52),
 
-        // Tier 4: Spelling (35-49)
+        // Tier 4: Core Spelling (35-49)
         new(SpellingErrorId, DiagnosticCategory.Spelling, DiagnosticSeverity.Error, AnalysisScope.Document, 45),
         new(SpellingUnknownWordId, DiagnosticCategory.Spelling, DiagnosticSeverity.Warning, AnalysisScope.Document, 35),
 
@@ -91,7 +109,9 @@ public static class UkrainianRuleCatalog
         new(StructuralUnmatchedOpenId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 33),
         new(StructuralUnmatchedCloseId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 33),
         new(StructuralUnpairedQuoteId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 32),
+        new(PunctReversedOrMixedQuotesId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 32),
         new(PunctDoubleId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 30),
+        new(PunctMalformedEllipsisId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 30),
         new(PunctSpaceBeforeId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 29),
         new(NumSpacedRangeId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 29),
         new(NumWrongDashRangeId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 29),

@@ -15,7 +15,9 @@ public sealed class FuzzySearchOptions
         float frequencyWeight = 0.05f,
         float transpositionCost = 0.40f,
         float repeatedCharCost = 0.10f,
-        int cacheEntriesPerGeneration = 2_048)
+        int cacheEntriesPerGeneration = 2_048,
+        float crossHandTranspositionCost = 0.28f,
+        float fatFingerCost = 0.28f)
     {
         Guard.InRange(maxResults, 1, 32);
         Guard.Positive(maxInitialDistance);
@@ -25,6 +27,8 @@ public sealed class FuzzySearchOptions
         Guard.NonNegative(transpositionCost);
         Guard.NonNegative(repeatedCharCost);
         Guard.Positive(cacheEntriesPerGeneration);
+        Guard.NonNegative(crossHandTranspositionCost);
+        Guard.NonNegative(fatFingerCost);
 
         MaxResults = maxResults;
         MaxInitialDistance = maxInitialDistance;
@@ -34,6 +38,8 @@ public sealed class FuzzySearchOptions
         TranspositionCost = transpositionCost;
         RepeatedCharCost = repeatedCharCost;
         CacheEntriesPerGeneration = cacheEntriesPerGeneration;
+        CrossHandTranspositionCost = crossHandTranspositionCost;
+        FatFingerCost = fatFingerCost;
     }
 
     public int MaxResults { get; }
@@ -44,4 +50,6 @@ public sealed class FuzzySearchOptions
     public float TranspositionCost { get; }
     public float RepeatedCharCost { get; }
     public int CacheEntriesPerGeneration { get; }
+    public float CrossHandTranspositionCost { get; }
+    public float FatFingerCost { get; }
 }

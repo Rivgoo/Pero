@@ -1,13 +1,13 @@
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Pero.Core.Common.Errors;
-using Pero.Core.Common.Guards;
 using Pero.Core.Common.Results;
+using Pero.Engine.Spelling.Kinematics;
 
 namespace Pero.Engine.Spelling.Penalty;
 
 /// <summary>
-/// Bounds-safe, precomputed character substitution and weighted edit cost matrix.
+/// Bounds-safe, precomputed character substitution and anisotropic biomechanical cost matrix.
 /// Derives its character index mapping directly from the canonical alphabet array, making
 /// index desynchronization and out-of-bounds reads structurally impossible.
 /// </summary>
@@ -44,10 +44,17 @@ public sealed class SafePenaltyMatrix
         _deletionOverrides = definition.DeletionCostOverrides?.ToFrozenDictionary() ?? FrozenDictionary<char, float>.Empty;
         _vowels = definition.Vowels?.ToFrozenSet() ?? FrozenSet<char>.Empty;
 
+        Kinematics = KeyboardKinematicsTable.Build(
+            Alphabet,
+            definition.KeyboardCoordinates,
+            definition.KeyGeometries,
+            definition.NeighborRadius);
+
         _subCosts = PrecomputeMatrix(definition, Alphabet);
     }
 
     public IReadOnlyList<char> Alphabet { get; }
+    public KeyboardKinematicsTable Kinematics { get; }
 
     public static Result<SafePenaltyMatrix> Create(PenaltyMatrixDefinition definition)
     {
@@ -56,20 +63,8 @@ public sealed class SafePenaltyMatrix
         if (definition.Alphabet.Count == 0)
             return Error.Validation("PenaltyMatrix.EmptyAlphabet", "Penalty matrix alphabet cannot be empty.");
 
-        if (!IsValidPositiveFinite(definition.MaxKeyboardDistance) ||
-            !IsValidNonNegativeFinite(definition.PhoneticPairCost) ||
-            !IsValidNonNegativeFinite(definition.MinKeyboardSubstitutionCost) ||
-            !IsValidNonNegativeFinite(definition.KeyboardDistanceWeight) ||
-            !IsValidNonNegativeFinite(definition.DefaultUnknownCharSubstitutionCost) ||
-            !IsValidNonNegativeFinite(definition.VowelInsertionCost) ||
-            !IsValidNonNegativeFinite(definition.ConsonantInsertionCost) ||
-            !IsValidNonNegativeFinite(definition.DefaultDeletionCost) ||
-            !IsValidPositiveFinite(definition.StartPositionMultiplier) ||
-            !IsValidPositiveFinite(definition.EndPositionMultiplier) ||
-            definition.EndPositionWindowLength < 0)
-        {
+        if (!ValidateWeights(definition))
             return Error.Validation("PenaltyMatrix.InvalidWeights", "Penalty matrix contains invalid or non-finite numeric weights.");
-        }
 
         var canonicalMap = new Dictionary<char, int>(definition.Alphabet.Count);
         int minChar = int.MaxValue;
@@ -203,6 +198,21 @@ public sealed class SafePenaltyMatrix
         _aliases.TryGetValue(c, out char canonical) ? canonical : c;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int GetCharIndex(char c) => MapCharToIndex(c);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool IsCrossHand(char a, char b) =>
+        Kinematics.IsCrossHand(MapCharToIndex(a), MapCharToIndex(b));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool IsPhysicalNeighbor(char a, char b) =>
+        Kinematics.IsPhysicalNeighbor(MapCharToIndex(a), MapCharToIndex(b));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool IsCollinearGlideArtifact(char prev, char mid, char next) =>
+        Kinematics.IsCollinearGlideArtifact(MapCharToIndex(prev), MapCharToIndex(mid), MapCharToIndex(next));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int MapCharToIndex(char c)
     {
         if (_denseCharToIndex is not null)
@@ -219,16 +229,11 @@ public sealed class SafePenaltyMatrix
         int size = alphabet.Count;
         float[] costs = new float[size * size];
 
-        var phoneticSet = new HashSet<(char, char)>();
-        if (definition.PhoneticPairs is not null)
-        {
-            foreach ((char a, char b) in definition.PhoneticPairs)
-            {
-                phoneticSet.Add((a, b));
-                phoneticSet.Add((b, a));
-            }
-        }
+        var phoneticSet = BuildSymmetricPairSet(definition.PhoneticPairs);
+        var crossOsSet = BuildSymmetricPairSet(definition.CrossOsDiacriticPairs);
+        var mirrorSet = BuildMirrorPairSet(definition.KeyGeometries);
 
+        IReadOnlyDictionary<char, KeyboardKeyGeometry>? geometries = definition.KeyGeometries;
         IReadOnlyDictionary<char, (float X, float Y)>? coords = definition.KeyboardCoordinates;
 
         for (int i = 0; i < size; i++)
@@ -243,33 +248,118 @@ public sealed class SafePenaltyMatrix
                     continue;
                 }
 
-                if (phoneticSet.Contains((expected, actual)))
-                {
-                    costs[(i * size) + j] = definition.PhoneticPairCost;
-                    continue;
-                }
+                float bestCost = float.PositiveInfinity;
 
-                if (coords is not null &&
-                    coords.TryGetValue(expected, out (float X, float Y) p1) &&
-                    coords.TryGetValue(actual, out (float X, float Y) p2))
+                if (crossOsSet.Contains((expected, actual)))
+                    bestCost = Math.Min(bestCost, definition.CrossOsDiacriticPairCost);
+
+                if (phoneticSet.Contains((expected, actual)))
+                    bestCost = Math.Min(bestCost, definition.PhoneticPairCost);
+
+                if (mirrorSet.Contains((expected, actual)))
+                    bestCost = Math.Min(bestCost, definition.MirrorHandSubstitutionCost);
+
+                if (geometries is not null &&
+                    geometries.TryGetValue(expected, out KeyboardKeyGeometry g1) &&
+                    geometries.TryGetValue(actual, out KeyboardKeyGeometry g2))
+                {
+                    float dx = (g1.X - g2.X) / definition.AnisotropicSigmaX;
+                    float dy = (g1.Y - g2.Y) / definition.AnisotropicSigmaY;
+                    float gamma = ResolveBiomechanicalMultiplier(g1, g2, definition);
+                    float distance = MathF.Sqrt((dx * dx) + (dy * dy)) * gamma;
+                    float normalized = Math.Clamp(distance / definition.MaxKeyboardDistance, 0f, 1f);
+                    float kbCost = definition.MinKeyboardSubstitutionCost + (definition.KeyboardDistanceWeight * normalized);
+                    bestCost = Math.Min(bestCost, kbCost);
+                }
+                else if (coords is not null &&
+                         coords.TryGetValue(expected, out (float X, float Y) p1) &&
+                         coords.TryGetValue(actual, out (float X, float Y) p2))
                 {
                     float dx = p1.X - p2.X;
                     float dy = p1.Y - p2.Y;
                     float distance = MathF.Sqrt((dx * dx) + (dy * dy));
                     float normalized = Math.Clamp(distance / definition.MaxKeyboardDistance, 0f, 1f);
-                    costs[(i * size) + j] = definition.MinKeyboardSubstitutionCost + (definition.KeyboardDistanceWeight * normalized);
+                    float kbCost = definition.MinKeyboardSubstitutionCost + (definition.KeyboardDistanceWeight * normalized);
+                    bestCost = Math.Min(bestCost, kbCost);
                 }
-                else
-                {
-                    costs[(i * size) + j] = definition.DefaultUnknownCharSubstitutionCost;
-                }
+
+                costs[(i * size) + j] = float.IsFinite(bestCost)
+                    ? bestCost
+                    : definition.DefaultUnknownCharSubstitutionCost;
             }
         }
 
         return costs;
     }
 
-    private static bool IsValidPositiveFinite(float value) => float.IsFinite(value) && value > 0f;
+    private static float ResolveBiomechanicalMultiplier(
+        KeyboardKeyGeometry g1,
+        KeyboardKeyGeometry g2,
+        PenaltyMatrixDefinition definition)
+    {
+        if (g1.FingerId != KeyboardKeyGeometry.UnassignedFinger && g1.FingerId == g2.FingerId)
+            return definition.SameFingerMultiplier;
 
+        return g1.IsRightHand == g2.IsRightHand
+            ? definition.SameHandMultiplier
+            : definition.CrossHandMultiplier;
+    }
+
+    private static HashSet<(char, char)> BuildSymmetricPairSet(IReadOnlyList<(char First, char Second)>? pairs)
+    {
+        var set = new HashSet<(char, char)>();
+        if (pairs is null)
+            return set;
+
+        for (int i = 0; i < pairs.Count; i++)
+        {
+            (char a, char b) = pairs[i];
+            set.Add((a, b));
+            set.Add((b, a));
+        }
+
+        return set;
+    }
+
+    private static HashSet<(char, char)> BuildMirrorPairSet(IReadOnlyDictionary<char, KeyboardKeyGeometry>? geometries)
+    {
+        var set = new HashSet<(char, char)>();
+        if (geometries is null)
+            return set;
+
+        foreach ((char ch, KeyboardKeyGeometry geo) in geometries)
+        {
+            if (geo.MirrorChar != '\0' && geo.MirrorChar != ch)
+            {
+                set.Add((ch, geo.MirrorChar));
+                set.Add((geo.MirrorChar, ch));
+            }
+        }
+
+        return set;
+    }
+
+    private static bool ValidateWeights(PenaltyMatrixDefinition definition) =>
+        IsValidPositiveFinite(definition.MaxKeyboardDistance) &&
+        IsValidNonNegativeFinite(definition.PhoneticPairCost) &&
+        IsValidNonNegativeFinite(definition.CrossOsDiacriticPairCost) &&
+        IsValidNonNegativeFinite(definition.MinKeyboardSubstitutionCost) &&
+        IsValidNonNegativeFinite(definition.KeyboardDistanceWeight) &&
+        IsValidNonNegativeFinite(definition.DefaultUnknownCharSubstitutionCost) &&
+        IsValidNonNegativeFinite(definition.VowelInsertionCost) &&
+        IsValidNonNegativeFinite(definition.ConsonantInsertionCost) &&
+        IsValidNonNegativeFinite(definition.DefaultDeletionCost) &&
+        IsValidPositiveFinite(definition.StartPositionMultiplier) &&
+        IsValidPositiveFinite(definition.EndPositionMultiplier) &&
+        definition.EndPositionWindowLength >= 0 &&
+        IsValidPositiveFinite(definition.AnisotropicSigmaX) &&
+        IsValidPositiveFinite(definition.AnisotropicSigmaY) &&
+        IsValidPositiveFinite(definition.SameFingerMultiplier) &&
+        IsValidPositiveFinite(definition.SameHandMultiplier) &&
+        IsValidPositiveFinite(definition.CrossHandMultiplier) &&
+        IsValidNonNegativeFinite(definition.MirrorHandSubstitutionCost) &&
+        IsValidPositiveFinite(definition.NeighborRadius);
+
+    private static bool IsValidPositiveFinite(float value) => float.IsFinite(value) && value > 0f;
     private static bool IsValidNonNegativeFinite(float value) => float.IsFinite(value) && value >= 0f;
 }

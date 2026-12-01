@@ -15,5 +15,7 @@ public enum TokenTraits
     ContainsLatin = 1 << 8,
     ContainsDigits = 1 << 9,
     ContainsApostrophe = 1 << 10,
-    ContainsHyphen = 1 << 11
+    ContainsHyphen = 1 << 11,
+    ContainsStressMark = 1 << 12,
+    ContainsRussianOnlyCyrillic = 1 << 13
 }

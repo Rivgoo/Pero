@@ -6,8 +6,9 @@ namespace Pero.Engine.Lexing;
 public delegate bool CompoundLookupPredicate(ReadOnlySpan<char> normalizedCandidate);
 
 /// <summary>
-/// Performs zero-allocation greedy Maximal Munch merging over adjacent tokens joined by hyphens or slashes
-/// when the combined form exists in the language lexicon or compound abbreviation profile.
+/// Performs zero-allocation greedy Maximal Munch merging over adjacent tokens joined by hyphens
+/// (including Unicode hyphen U+2010 and non-breaking hyphen U+2011) or slashes when the combined form
+/// exists in the language lexicon or compound abbreviation profile.
 /// </summary>
 public sealed class LexiconCompoundResolver
 {
@@ -37,8 +38,8 @@ public sealed class LexiconCompoundResolver
 
             if (TryMatchCompound(tokens, i, buffer, isKnownCompound, out int consumedCount, out int normalizedLength))
             {
-                var first = tokens[i];
-                var last = tokens[i + consumedCount - 1];
+                Token first = tokens[i];
+                Token last = tokens[i + consumedCount - 1];
                 var span = TextSpan.FromBounds(first.Span.Start, last.Span.End);
                 string rawSlice = normalizedText.Substring(span.Start, span.Length);
                 string normSlice = buffer[..normalizedLength].ToString();
@@ -86,19 +87,20 @@ public sealed class LexiconCompoundResolver
 
         for (int offset = 1; offset + 1 < limit; offset += 2)
         {
-            var sep = tokens[startIndex + offset];
-            var nextWord = tokens[startIndex + offset + 1];
+            Token sep = tokens[startIndex + offset];
+            Token nextWord = tokens[startIndex + offset + 1];
 
             if (!sep.HasTrait(TokenTraits.AdjacentToPrevious) ||
                 !nextWord.HasTrait(TokenTraits.AdjacentToPrevious) ||
                 sep.Kind != TokenKind.Punctuation ||
-                sep.Text is not ("-" or "/") ||
+                !IsCompoundSeparator(sep.Text) ||
                 nextWord.Kind != TokenKind.Word)
             {
                 break;
             }
 
-            if (!TryAppendToken(sep.Text, buffer, ref charPos) ||
+            string normalizedSep = sep.Text is "\u2010" or "\u2011" ? "-" : sep.Text;
+            if (!TryAppendToken(normalizedSep, buffer, ref charPos) ||
                 !TryAppendToken(nextWord.NormalizedText, buffer, ref charPos))
             {
                 break;
@@ -113,6 +115,9 @@ public sealed class LexiconCompoundResolver
 
         return bestConsumedCount > 0;
     }
+
+    private static bool IsCompoundSeparator(string text) =>
+        text is "-" or "/" or "\u2010" or "\u2011";
 
     private static bool TryAppendToken(string value, Span<char> buffer, ref int cursor)
     {

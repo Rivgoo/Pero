@@ -1,33 +1,68 @@
 using System.Collections.Frozen;
 using Pero.Core.Diagnostics;
 using Pero.Core.Document;
+using Pero.Core.Identity;
 using Pero.Core.Pipeline;
 using Pero.Core.Text;
 using Pero.Engine.Analysis;
 using Pero.Engine.Data.Lexicon;
+using Pero.Engine.Data.Ngrams;
+using Pero.Engine.Spelling.Candidates;
+using Pero.Engine.Spelling.SymSpell;
+using Pero.Formats.Hashing;
 using Pero.Languages.Uk_UA.Components.Lexing;
+using Pero.Languages.Uk_UA.Configuration;
 using Pero.Languages.Uk_UA.Models.Morphology;
 
 namespace Pero.Languages.Uk_UA.Rules.Spacing;
 
 /// <summary>
-/// Pre-spelling analyzer detecting glued words, CamelCase joins, split words,
-/// PDF mid-word hyphenation across soft newlines, multiple horizontal spaces, and trailing line whitespace.
+/// Pre-spelling analyzer detecting strictly-guarded glued words, CamelCase joins, shifted space boundaries (TYP-D07),
+/// split words (exact, bottom-row spacebar bleed TYP-K01, and split+1-edit TYP-H07), prefix stutters &amp; suffix
+/// orphans (TYP-M12/M13), spoonerisms (TYP-B12), missing compound hyphens (TYP-D11), closed-class split adverbs
+/// (TYP-I20), PDF mid-word hyphenation, mid-sentence tabs (TYP-M09), multiple spaces, and trailing line whitespace.
 /// </summary>
 public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
 {
+    private static readonly char[] _bottomRowSpaceBleedChars = ['с', 'м', 'и', 'т', 'ь', 'б', 'і'];
+
+    private static readonly FrozenSet<char> _validSingleLetterUkWords =
+        new HashSet<char> { 'в', 'у', 'з', 'і', 'й', 'а', 'о', 'я', 'є' }.ToFrozenSet();
+
+    private static readonly FrozenSet<string> _hyphenatedCompoundPrefixes =
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            "будь", "казна", "хтозна", "бозна", "аби", "віч", "пліч"
+        }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> _commonShortUkWords =
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            "не", "ні", "на", "до", "за", "по", "та", "то", "бо", "чи", "ще", "це", "де", "як", "же", "би",
+            "ти", "ми", "ви", "їх", "її", "їм", "от", "ну", "он", "ту", "те", "ті", "ця", "ці", "цю", "із", "зі", "об", "од", "усі", "всі", "все", "так", "там", "тут"
+        }.ToFrozenSet(StringComparer.Ordinal);
+
     private readonly CompositeLexicon<UkMorphologyTag> _lexicon;
     private readonly FrozenSet<string> _brandExceptions;
+    private readonly NgramLanguageModel _ngramModel;
+    private readonly VirtualSymSpellEngine<UkMorphologyTag>? _symSpell;
+    private readonly RealWordRulesProfile _realWordRules;
 
     public WordBoundaryAndSpacingAnalyzer(
         CompositeLexicon<UkMorphologyTag> lexicon,
-        FrozenSet<string> brandExceptions)
+        FrozenSet<string> brandExceptions,
+        NgramLanguageModel? ngramModel = null,
+        VirtualSymSpellEngine<UkMorphologyTag>? symSpell = null,
+        RealWordRulesProfile? realWordRules = null)
     {
         ArgumentNullException.ThrowIfNull(lexicon);
         ArgumentNullException.ThrowIfNull(brandExceptions);
 
         _lexicon = lexicon;
         _brandExceptions = brandExceptions;
+        _ngramModel = ngramModel ?? NgramLanguageModel.Empty(LanguageCode.UkUa);
+        _symSpell = symSpell;
+        _realWordRules = realWordRules ?? RealWordRulesProfile.Empty;
     }
 
     public override string Name => "WordBoundaryAndSpacing";
@@ -37,7 +72,9 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
     [
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingGluedWordsId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingCamelCaseId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingShiftedBoundaryId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingSplitWordId),
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingStutterFragmentId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingPdfHyphenationId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingMultipleSpacesId),
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingTrailingWhitespaceId)
@@ -55,21 +92,24 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
 
             Token token = tokens[i];
 
+            if (collector.IsSpanClaimed(token.Span))
+                continue;
+
             if (token.Kind == TokenKind.Whitespace)
             {
                 CheckWhitespaceToken(tokens, i, collector);
                 continue;
             }
 
-            if (token.Kind == TokenKind.Word)
-            {
-                if (TryAnalyzeSingleWord(token, context, collector))
-                    continue;
-            }
-
             int consumed = TryAnalyzeMultiTokenPatterns(tokens, i, collector);
             if (consumed > 0)
+            {
                 skipUntilIndex = i + consumed - 1;
+                continue;
+            }
+
+            if (token.Kind == TokenKind.Word)
+                TryAnalyzeSingleWord(token, context, collector);
         }
     }
 
@@ -89,7 +129,20 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
         }
 
         if (ws.Text.Length > 1 && ContainsOnlySpaces(ws.Text))
+        {
             ReportReplacement(collector, ws, UkrainianRuleCatalog.SpacingMultipleSpacesId, " ");
+            return;
+        }
+
+        // TYP-M09: Mid-sentence tab between two words on the same line (never line-initial indentation)
+        if (ws.Text.Contains('\t') &&
+            index > 0 &&
+            index + 1 < tokens.Count &&
+            tokens[index - 1].Kind == TokenKind.Word &&
+            tokens[index + 1].Kind == TokenKind.Word)
+        {
+            ReportReplacement(collector, ws, UkrainianRuleCatalog.SpacingMultipleSpacesId, " ");
+        }
     }
 
     private bool TryAnalyzeSingleWord(Token token, IAnalysisContext context, IDiagnosticCollector collector)
@@ -105,10 +158,11 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
 
     private bool TryDetectCamelCase(Token token, IDiagnosticCollector collector)
     {
+        string lookupForm = UkrainianWordNormalizer.NormalizeForLexicon(token.NormalizedText);
         if (_brandExceptions.Contains(token.Text) ||
             token.Text.Length < 3 ||
             token.HasTrait(TokenTraits.InvertedCase) ||
-            _lexicon.Contains(token.NormalizedText.AsSpan()))
+            _lexicon.Contains(lookupForm.AsSpan()))
         {
             return false;
         }
@@ -140,37 +194,181 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
 
     private bool TryDetectGluedWords(Token token, IAnalysisContext context, IDiagnosticCollector collector)
     {
-        if (token.Text.Length < 6)
+        // Guard 1: Length, InvertedCase ("кОМТЕТ"), MixedCase, and RLE elongations ("Шоооо")
+        if (token.Text.Length < 6 ||
+            token.HasTrait(TokenTraits.InvertedCase) ||
+            token.HasTrait(TokenTraits.MixedCase))
+        {
+            return false;
+        }
+
+        string lookupForm = UkrainianWordNormalizer.NormalizeForLexicon(token.NormalizedText);
+        if (HasElongationRun3Plus(lookupForm.AsSpan()))
             return false;
 
         if (_lexicon.IsKnownWord(
-                token.NormalizedText.AsSpan(),
+                lookupForm.AsSpan(),
                 context.UserLexicon,
                 context.Profile.SessionIgnoredWords))
         {
             return false;
         }
 
-        ReadOnlySpan<char> span = token.NormalizedText.AsSpan();
+        ReadOnlySpan<char> span = lookupForm.AsSpan();
+
+        // Guard 2: Defer intra-word syllable dittography ("речовинанами" -> "речовинами", "можужуть" -> "можуть") to SpellChecker
+        if (HasKnownSyllableDittographyCollapse(span))
+            return false;
+
+        // Guard 3: Defer missing compound hyphen ("простонапросто" -> "просто-напросто", "поукраїнськи" -> "по-українськи") to SpellChecker
+        if (HasKnownCompoundHyphenInsertion(span))
+            return false;
+
+        // Guard 4: Never hijack a clean single-word 1-edit typo ("обев'язок" -> "обов'язок", "Аргоменти" -> "Аргументи")
+        if (_symSpell is not null)
+        {
+            IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> singleFixes = _symSpell.GetCandidates(lookupForm);
+            if (singleFixes.Count > 0 && singleFixes[0].EditDistance <= 0.70f && singleFixes[0].Frequency >= 8)
+                return false;
+        }
+
+        int bestSplit = -1;
+        int bestScore = int.MinValue;
+        byte bestBi = 0;
+        byte bestMinFreq = 0;
+
         for (int split = 3; split <= span.Length - 3; split++)
         {
             ReadOnlySpan<char> left = span[..split];
             ReadOnlySpan<char> right = span[split..];
 
-            if (_lexicon.Contains(left) && _lexicon.Contains(right))
+            if (!TryGetStandardLexiconFrequency(left, out byte lFreq) ||
+                !TryGetStandardLexiconFrequency(right, out byte rFreq))
             {
-                string suggestion = string.Concat(
-                    token.Text.AsSpan(0, split),
-                    " ",
-                    token.Text.AsSpan(split));
+                continue;
+            }
 
-                ReportFixes(
-                    collector,
-                    token,
-                    UkrainianRuleCatalog.SpacingGluedWordsId,
-                    [SuggestedFix.Split(token.Span, suggestion, 0.85f)]);
-                collector.ClaimSpan(token.Span);
+            byte bi = _ngramModel.IsEmpty
+                ? (byte)0
+                : _ngramModel.GetBigramScore(MurmurHash3.Hash(left), MurmurHash3.Hash(right));
+
+            byte minFreq = Math.Min(lFreq, rFreq);
+            int score = (bi * 4) + (minFreq * 3);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestSplit = split;
+                bestBi = bi;
+                bestMinFreq = minFreq;
+            }
+        }
+
+        if (bestSplit < 0)
+            return false;
+
+        // Guard 5: Defer low-confidence zero-bigram splits (e.g. "яне знаю", "штука ненова", "обе в'язок") to 2D Viterbi in SpellChecker
+        if (!_ngramModel.IsEmpty && bestBi == 0 && bestMinFreq < 14)
+            return false;
+
+        if (_ngramModel.IsEmpty && bestMinFreq < 10)
+            return false;
+
+        // Guard 6: If a 3-word bigram-supported split exists (e.g., "штука не нова" vs "штука ненова"), defer to 2D Viterbi
+        if (bestBi == 0 && HasBigramSupportedThreeWordSplit(span))
+            return false;
+
+        string suggestion = string.Concat(
+            token.Text.AsSpan(0, bestSplit),
+            " ",
+            token.Text.AsSpan(bestSplit));
+
+        ReportFixes(
+            collector,
+            token,
+            UkrainianRuleCatalog.SpacingGluedWordsId,
+            [SuggestedFix.Split(token.Span, suggestion, 0.85f)]);
+        collector.ClaimSpan(token.Span);
+        return true;
+    }
+
+    private bool HasKnownSyllableDittographyCollapse(ReadOnlySpan<char> word)
+    {
+        if (word.Length < 6 || word.Length > 48)
+            return false;
+
+        Span<char> buffer = stackalloc char[word.Length];
+        for (int k = 2; k <= 4; k++)
+        {
+            int limit = word.Length - (2 * k);
+            for (int i = 0; i <= limit; i++)
+            {
+                if (!word.Slice(i, k).SequenceEqual(word.Slice(i + k, k)))
+                    continue;
+
+                word[..(i + k)].CopyTo(buffer);
+                word[(i + (2 * k))..].CopyTo(buffer[(i + k)..]);
+                if (TryGetStandardLexiconFrequency(buffer[..(word.Length - k)], out _))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasKnownCompoundHyphenInsertion(ReadOnlySpan<char> word)
+    {
+        if (word.Length < 5 || word.Length > 48)
+            return false;
+
+        Span<char> buffer = stackalloc char[word.Length + 1];
+        for (int k = 2; k <= word.Length - 2; k++)
+        {
+            word[..k].CopyTo(buffer);
+            buffer[k] = '-';
+            word[k..].CopyTo(buffer[(k + 1)..]);
+
+            if (TryGetStandardLexiconFrequency(buffer, out _))
                 return true;
+        }
+
+        return false;
+    }
+
+    private bool HasBigramSupportedThreeWordSplit(ReadOnlySpan<char> word)
+    {
+        if (_ngramModel.IsEmpty || word.Length < 7 || word.Length > 28)
+            return false;
+
+        for (int a = 1; a <= word.Length - 3; a++)
+        {
+            ReadOnlySpan<char> p1 = word[..a];
+            if (p1.Length == 1 && !_validSingleLetterUkWords.Contains(p1[0]))
+                continue;
+
+            if (!TryGetStandardLexiconFrequency(p1, out byte f1) || f1 < 12)
+                continue;
+
+            ulong h1 = MurmurHash3.Hash(p1);
+            for (int b = a + 1; b <= word.Length - 1; b++)
+            {
+                ReadOnlySpan<char> p2 = word[a..b];
+                if (p2.Length == 1 && !_validSingleLetterUkWords.Contains(p2[0]))
+                    continue;
+
+                ReadOnlySpan<char> p3 = word[b..];
+                if (p3.Length == 1 && !_validSingleLetterUkWords.Contains(p3[0]))
+                    continue;
+
+                if (!TryGetStandardLexiconFrequency(p2, out byte f2) || f2 < 12 ||
+                    !TryGetStandardLexiconFrequency(p3, out byte f3) || f3 < 12)
+                {
+                    continue;
+                }
+
+                ulong h2 = MurmurHash3.Hash(p2);
+                ulong h3 = MurmurHash3.Hash(p3);
+                if (_ngramModel.GetBigramScore(h1, h2) >= 40 || _ngramModel.GetBigramScore(h2, h3) >= 40)
+                    return true;
             }
         }
 
@@ -182,7 +380,7 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
         int startIndex,
         IDiagnosticCollector collector)
     {
-        if (TryDetectSplitWord(tokens, startIndex, collector))
+        if (TryDetectSplitWordOrBoundarySlip(tokens, startIndex, collector))
             return 3;
 
         int pdfConsumed = TryDetectPdfHyphenation(tokens, startIndex, collector);
@@ -192,7 +390,7 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
         return 0;
     }
 
-    private bool TryDetectSplitWord(
+    private bool TryDetectSplitWordOrBoundarySlip(
         IReadOnlyList<Token> tokens,
         int i,
         IDiagnosticCollector collector)
@@ -210,19 +408,446 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
         if (t2.Kind != TokenKind.Whitespace || t2.Text != " ")
             return false;
 
-        if (_lexicon.Contains(t1.NormalizedText.AsSpan()) && _lexicon.Contains(t3.NormalizedText.AsSpan()))
+        if (collector.IsSpanClaimed(t3.Span))
             return false;
 
-        string combined = string.Concat(t1.NormalizedText, t3.NormalizedText);
-        if (combined.Length < 4 || !_lexicon.Contains(combined.AsSpan()))
+        string norm1 = UkrainianWordNormalizer.NormalizeForLexicon(t1.NormalizedText);
+        string norm3 = UkrainianWordNormalizer.NormalizeForLexicon(t3.NormalizedText);
+
+        bool known1 = TryGetStandardLexiconFrequency(norm1.AsSpan(), out byte freq1);
+        bool known3 = TryGetStandardLexiconFrequency(norm3.AsSpan(), out byte freq3);
+
+        ulong prevWordHash = ResolvePrecedingWordHash(tokens, i);
+        ulong nextWordHash = ResolveFollowingWordHash(tokens, i + 2);
+
+        // Case A: Both words valid in lexicon
+        if (known1 && known3)
+        {
+            // A1. Closed-class unconditional split adverbs (TYP-I20: "на приклад" -> "наприклад")
+            string spacedPair = $"{norm1} {norm3}";
+            if (_realWordRules.UnconditionalSplitMerges.TryGetValue(spacedPair, out string? mergedAdverb))
+            {
+                ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingSplitWordId, MatchCapitalization(mergedAdverb, t1.Text), 0.90f);
+                return true;
+            }
+
+            // A2. Missing compound hyphen (TYP-D11: "будь який" -> "будь-який", NEVER ":bad" "будь-ласка"!)
+            if (_hyphenatedCompoundPrefixes.Contains(norm1))
+            {
+                string hyphenated = $"{norm1}-{norm3}";
+                if (TryGetStandardLexiconFrequency(hyphenated.AsSpan(), out _))
+                {
+                    ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingSplitWordId, MatchCapitalization(hyphenated, t1.Text), 0.90f);
+                    return true;
+                }
+            }
+
+            // A3. Obscure suffix-orphan whose tail happens to be a rare interjection in VESUM ("книги ги" -> "книги", TYP-M13)
+            if (norm1.Length >= 4 &&
+                norm3.Length is >= 2 and <= 3 &&
+                norm1.EndsWith(norm3, StringComparison.Ordinal) &&
+                freq3 <= 4 &&
+                !_commonShortUkWords.Contains(norm3))
+            {
+                byte pairBi = _ngramModel.IsEmpty
+                    ? (byte)0
+                    : _ngramModel.GetBigramScore(MurmurHash3.Hash(norm1), MurmurHash3.Hash(norm3));
+
+                if (pairBi == 0)
+                {
+                    ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingStutterFragmentId, t1.Text, 0.88f);
+                    return true;
+                }
+            }
+
+            // A4. Accidental mid-word space producing an obscure low-freq half ("Веселий при віт друзям" -> "привіт", TYP-D06)
+            string combinedKnown = string.Concat(norm1, norm3);
+            if (combinedKnown.Length >= 5 &&
+                Math.Min(freq1, freq3) <= 5 &&
+                TryGetStandardLexiconFrequency(combinedKnown.AsSpan(), out byte mergedFreq) &&
+                mergedFreq >= 18)
+            {
+                byte pairBi = _ngramModel.IsEmpty
+                    ? (byte)0
+                    : _ngramModel.GetBigramScore(MurmurHash3.Hash(norm1), MurmurHash3.Hash(norm3));
+
+                if (pairBi == 0)
+                {
+                    ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingSplitWordId, MatchCapitalization(combinedKnown, t1.Text), 0.88f);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Lookahead Split-Word Protection: if t3 is OOV and t3 + t5 forms a valid exact split word ("в дру гому" -> "другому"),
+        // do NOT touch (t1, t3); let the loop advance to (t3, t5)!
+        if (!known3 && IsFollowedByExactSplitPartner(tokens, i + 2, norm3))
             return false;
 
-        string suggestion = MatchCapitalization(combined, t1.Text);
-        Token[] chunk = [t1, t2, t3];
-        var span = TextSpan.FromBounds(t1.Span.Start, t3.Span.End);
+        // Case B vs Case D Competition: compare Exact Split Merge ("вмісті") against Shifted Space Boundary ("в місті")
+        string combined = string.Concat(norm1, norm3);
+        byte exactMergeFreq = 0;
+        bool hasExactMerge = combined.Length >= 4 && TryGetStandardLexiconFrequency(combined.AsSpan(), out exactMergeFreq);
+        bool hasShiftedBoundary = TryFindBestShiftedSpaceBoundary(
+            t1,
+            t3,
+            norm1,
+            norm3,
+            known1,
+            known3,
+            prevWordHash,
+            nextWordHash,
+            out string? shiftedPhrase,
+            out int shiftedScore);
 
-        ReportFixes(collector, chunk, UkrainianRuleCatalog.SpacingSplitWordId, [SuggestedFix.Merge(span, suggestion, 0.90f)]);
-        collector.ClaimSpan(span);
+        if (hasExactMerge && hasShiftedBoundary)
+        {
+            int exactMergeScore = ScoreSingleWordInContext(combined, exactMergeFreq, prevWordHash, nextWordHash);
+            if (shiftedScore > exactMergeScore + 150)
+            {
+                ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingShiftedBoundaryId, shiftedPhrase!, 0.91f);
+                return true;
+            }
+
+            ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingSplitWordId, MatchCapitalization(combined, t1.Text), 0.90f);
+            return true;
+        }
+
+        if (hasExactMerge)
+        {
+            ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingSplitWordId, MatchCapitalization(combined, t1.Text), 0.90f);
+            return true;
+        }
+
+        // Case C: Prefix-Stutter ("прив привіт" -> "привіт", TYP-M12) and Suffix-Orphan ("книги ги" -> "книги", TYP-M13)
+        if (!known1 && known3 && norm1.Length >= 2 && norm3.StartsWith(norm1, StringComparison.Ordinal))
+        {
+            ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingStutterFragmentId, MatchCapitalization(t3.Text, t1.Text), 0.92f);
+            return true;
+        }
+
+        if (known1 && !known3 && norm1.Length >= 4 && norm3.Length <= 3 && norm1.EndsWith(norm3, StringComparison.Ordinal))
+        {
+            ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingStutterFragmentId, t1.Text, 0.90f);
+            return true;
+        }
+
+        // Case D: Shifted Space Boundary ("вм істі" -> "в місті", "приві тсвіт" -> "привіт світ", TYP-D07)
+        if (hasShiftedBoundary)
+        {
+            ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingShiftedBoundaryId, shiftedPhrase!, 0.91f);
+            return true;
+        }
+
+        // Case E: Bottom-Row Spacebar Bleed ("докумен и" -> "документи", "прив т" -> "привіт", TYP-K01)
+        if (TryDetectBottomRowSpacebarBleed(t1, t2, t3, norm1, norm3, known1, known3, freq1, freq3, prevWordHash, nextWordHash, collector))
+            return true;
+
+        // Case F: Cross-Boundary Spoonerism ("пвіт сривіт" -> "світ привіт", TYP-B12)
+        if (!known1 && !known3 && norm1.Length >= 3 && norm3.Length >= 3)
+        {
+            string swap1 = string.Concat(norm3.AsSpan(0, 1), norm1.AsSpan(1));
+            string swap2 = string.Concat(norm1.AsSpan(0, 1), norm3.AsSpan(1));
+            if (TryGetStandardLexiconFrequency(swap1.AsSpan(), out _) &&
+                TryGetStandardLexiconFrequency(swap2.AsSpan(), out _))
+            {
+                string suggestion = $"{MatchCapitalization(swap1, t1.Text)} {swap2}";
+                ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingShiftedBoundaryId, suggestion, 0.88f);
+                return true;
+            }
+        }
+
+        // Case G: Split Word + 1-Edit Typo ("пр віт" -> "привіт", TYP-H07)
+        if (_symSpell is not null &&
+            combined.Length >= 5 &&
+            (!known1 && !known3 || norm1.Length <= 2 || norm3.Length <= 2))
+        {
+            IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> mergedFixes = _symSpell.GetCandidates(combined);
+            if (mergedFixes.Count > 0 && mergedFixes[0].EditDistance <= 0.60f && mergedFixes[0].Frequency >= 10)
+            {
+                ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingSplitWordId, MatchCapitalization(mergedFixes[0].Word, t1.Text), 0.85f);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsFollowedByExactSplitPartner(IReadOnlyList<Token> tokens, int idx3, string norm3)
+    {
+        if (idx3 + 2 >= tokens.Count)
+            return false;
+
+        if (tokens[idx3 + 1].Kind != TokenKind.Whitespace ||
+            tokens[idx3 + 1].Text != " " ||
+            tokens[idx3 + 2].Kind != TokenKind.Word)
+        {
+            return false;
+        }
+
+        string norm5 = UkrainianWordNormalizer.NormalizeForLexicon(tokens[idx3 + 2].NormalizedText);
+        if (TryGetStandardLexiconFrequency(norm5.AsSpan(), out _))
+            return false;
+
+        string nextCombined = string.Concat(norm3, norm5);
+        return nextCombined.Length >= 4 && TryGetStandardLexiconFrequency(nextCombined.AsSpan(), out _);
+    }
+
+    private bool TryFindBestShiftedSpaceBoundary(
+        Token t1,
+        Token t3,
+        string norm1,
+        string norm3,
+        bool known1,
+        bool known3,
+        ulong prevWordHash,
+        ulong nextWordHash,
+        out string? bestPhrase,
+        out int bestScore)
+    {
+        bestPhrase = null;
+        bestScore = int.MinValue;
+
+        // If one side is valid and the OOV side has a clean single-word 1-edit fix ("це сробили", "На фпершому", "так умеву"),
+        // require the shifted pair to strictly beat the single-word repair in context!
+        int competingSingleWordScore = ComputeCompetingSingleWordRepairScore(
+            norm1,
+            norm3,
+            known1,
+            known3,
+            prevWordHash,
+            nextWordHash);
+
+        // Left-shift: move last char of t1 to start of t3 ("вм істі" -> "в місті")
+        if (norm1.Length >= 2)
+        {
+            string left = norm1[..^1];
+            string right = string.Concat(norm1.AsSpan(norm1.Length - 1, 1), norm3);
+            if (IsValidShiftedPair(left, right, known1, known3, prevWordHash, nextWordHash, out int score) &&
+                score > competingSingleWordScore &&
+                score > bestScore)
+            {
+                bestScore = score;
+                bestPhrase = $"{MatchCapitalization(left, t1.Text)} {right}";
+            }
+        }
+
+        // Right-shift: move first char of t3 to end of t1 ("приві тсвіт" -> "привіт світ")
+        if (norm3.Length >= 2)
+        {
+            string left = string.Concat(norm1, norm3.AsSpan(0, 1));
+            string right = norm3[1..];
+            if (IsValidShiftedPair(left, right, known1, known3, prevWordHash, nextWordHash, out int score) &&
+                score > competingSingleWordScore &&
+                score > bestScore)
+            {
+                bestScore = score;
+                bestPhrase = $"{MatchCapitalization(left, t1.Text)} {right}";
+            }
+        }
+
+        return bestPhrase is not null;
+    }
+
+    private int ComputeCompetingSingleWordRepairScore(
+        string norm1,
+        string norm3,
+        bool known1,
+        bool known3,
+        ulong prevWordHash,
+        ulong nextWordHash)
+    {
+        if (_symSpell is null || known1 == known3)
+            return int.MinValue;
+
+        string oov = known1 ? norm3 : norm1;
+        string known = known1 ? norm1 : norm3;
+
+        IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> fixes = _symSpell.GetCandidates(oov);
+        if (fixes.Count == 0 || fixes[0].EditDistance > 0.65f || fixes[0].Frequency < 8)
+            return int.MinValue;
+
+        string left = known1 ? known : fixes[0].Word;
+        string right = known1 ? fixes[0].Word : known;
+
+        if (!TryGetStandardLexiconFrequency(left.AsSpan(), out byte lFreq) ||
+            !TryGetStandardLexiconFrequency(right.AsSpan(), out byte rFreq))
+        {
+            return int.MinValue;
+        }
+
+        return ScoreWordPairInContext(left, right, lFreq, rFreq, prevWordHash, nextWordHash) + 80;
+    }
+
+    private bool IsValidShiftedPair(
+        string left,
+        string right,
+        bool origKnown1,
+        bool origKnown3,
+        ulong prevWordHash,
+        ulong nextWordHash,
+        out int score)
+    {
+        score = 0;
+
+        if ((left.Length == 1 && !_validSingleLetterUkWords.Contains(left[0])) ||
+            (right.Length == 1 && !_validSingleLetterUkWords.Contains(right[0])))
+        {
+            return false;
+        }
+
+        if (!TryGetStandardLexiconFrequency(left.AsSpan(), out byte lFreq) ||
+            !TryGetStandardLexiconFrequency(right.AsSpan(), out byte rFreq))
+        {
+            return false;
+        }
+
+        ulong lHash = MurmurHash3.Hash(left);
+        ulong rHash = MurmurHash3.Hash(right);
+        byte internalBi = _ngramModel.IsEmpty ? (byte)0 : _ngramModel.GetBigramScore(lHash, rHash);
+        byte leftOuterBi = !_ngramModel.IsEmpty && prevWordHash != 0UL ? _ngramModel.GetBigramScore(prevWordHash, lHash) : (byte)0;
+        byte rightOuterBi = !_ngramModel.IsEmpty && nextWordHash != 0UL ? _ngramModel.GetBigramScore(rHash, nextWordHash) : (byte)0;
+
+        // Reject obscure short abbreviations/junk ("вд", "ру", "цес", "наф", "меву")
+        if ((left.Length <= 3 && lFreq < 10 && internalBi < 40) ||
+            (right.Length <= 3 && rFreq < 10 && internalBi < 40))
+        {
+            return false;
+        }
+
+        byte minFreq = Math.Min(lFreq, rFreq);
+        bool bothOrigOov = !origKnown1 && !origKnown3;
+
+        if (!_ngramModel.IsEmpty)
+        {
+            bool hasStrongContext = internalBi > 0 || (bothOrigOov && (leftOuterBi >= 30 || rightOuterBi >= 30 || minFreq >= 10));
+            if (!hasStrongContext)
+                return false;
+
+            if (!bothOrigOov && minFreq < 8 && internalBi < 40)
+                return false;
+        }
+        else if (minFreq < 10)
+        {
+            return false;
+        }
+
+        score = ScoreWordPairInContext(left, right, lFreq, rFreq, prevWordHash, nextWordHash);
+        return true;
+    }
+
+    private int ScoreWordPairInContext(
+        string left,
+        string right,
+        byte lFreq,
+        byte rFreq,
+        ulong prevWordHash,
+        ulong nextWordHash)
+    {
+        int score = Math.Min(lFreq, rFreq) * 4;
+        if (_ngramModel.IsEmpty)
+            return score;
+
+        ulong lHash = MurmurHash3.Hash(left);
+        ulong rHash = MurmurHash3.Hash(right);
+
+        score += _ngramModel.GetBigramScore(lHash, rHash) * 5;
+        if (prevWordHash != 0UL)
+        {
+            score += _ngramModel.GetBigramScore(prevWordHash, lHash) * 3;
+            score += _ngramModel.GetTrigramScore(prevWordHash, lHash, rHash) * 4;
+        }
+
+        if (nextWordHash != 0UL)
+        {
+            score += _ngramModel.GetBigramScore(rHash, nextWordHash) * 3;
+            score += _ngramModel.GetTrigramScore(lHash, rHash, nextWordHash) * 4;
+        }
+
+        return score;
+    }
+
+    private int ScoreSingleWordInContext(string word, byte freq, ulong prevWordHash, ulong nextWordHash)
+    {
+        int score = freq * 4;
+        if (_ngramModel.IsEmpty)
+            return score;
+
+        ulong h = MurmurHash3.Hash(word);
+        if (prevWordHash != 0UL)
+            score += _ngramModel.GetBigramScore(prevWordHash, h) * 4;
+        if (nextWordHash != 0UL)
+            score += _ngramModel.GetBigramScore(h, nextWordHash) * 4;
+        if (prevWordHash != 0UL && nextWordHash != 0UL)
+            score += _ngramModel.GetTrigramScore(prevWordHash, h, nextWordHash) * 5;
+
+        return score;
+    }
+
+    private bool TryDetectBottomRowSpacebarBleed(
+        Token t1,
+        Token t2,
+        Token t3,
+        string norm1,
+        string norm3,
+        bool known1,
+        bool known3,
+        byte freq1,
+        byte freq3,
+        ulong prevWordHash,
+        ulong nextWordHash,
+        IDiagnosticCollector collector)
+    {
+        int totalLen = norm1.Length + 1 + norm3.Length;
+        if (totalLen < 4 || totalLen > 48)
+            return false;
+
+        Span<char> buffer = stackalloc char[totalLen];
+        norm1.AsSpan().CopyTo(buffer);
+        norm3.AsSpan().CopyTo(buffer[(norm1.Length + 1)..]);
+
+        string? bestWord = null;
+        byte bestFreq = 0;
+        int bestScore = int.MinValue;
+
+        for (int c = 0; c < _bottomRowSpaceBleedChars.Length; c++)
+        {
+            buffer[norm1.Length] = _bottomRowSpaceBleedChars[c];
+            if (!TryGetStandardLexiconFrequency(buffer, out byte freq))
+                continue;
+
+            string cand = buffer.ToString();
+            int score = ScoreSingleWordInContext(cand, freq, prevWordHash, nextWordHash);
+            if (bestWord is null || score > bestScore)
+            {
+                bestWord = cand;
+                bestFreq = freq;
+                bestScore = score;
+            }
+        }
+
+        if (bestWord is null)
+            return false;
+
+        // Protect valid function word + 1-edit typo ("судо і" -> "суду і", NOT obscure "судомі"!)
+        if (known1 != known3)
+        {
+            byte validFreq = known1 ? freq1 : freq3;
+            int competingScore = ComputeCompetingSingleWordRepairScore(norm1, norm3, known1, known3, prevWordHash, nextWordHash);
+            if (competingScore > int.MinValue && bestScore <= competingScore)
+                return false;
+
+            if (validFreq >= 18 && bestFreq < 10 && bestScore < 60)
+                return false;
+        }
+        else if (bestFreq < 6 && bestScore < 40)
+        {
+            return false;
+        }
+
+        ReportMerge(collector, [t1, t2, t3], UkrainianRuleCatalog.SpacingSplitWordId, MatchCapitalization(bestWord, t1.Text), 0.89f);
         return true;
     }
 
@@ -255,8 +880,10 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
             return 0;
 
         Token tWord2 = tokens[word2Idx];
-        string combined = string.Concat(t1.NormalizedText, tWord2.NormalizedText);
-        if (!_lexicon.Contains(combined.AsSpan()))
+        string norm1 = UkrainianWordNormalizer.NormalizeForLexicon(t1.NormalizedText);
+        string norm2 = UkrainianWordNormalizer.NormalizeForLexicon(tWord2.NormalizedText);
+        string combined = string.Concat(norm1, norm2);
+        if (!TryGetStandardLexiconFrequency(combined.AsSpan(), out _))
             return 0;
 
         int consumed = word2Idx - i + 1;
@@ -264,16 +891,96 @@ public sealed class WordBoundaryAndSpacingAnalyzer : BaseSentenceAnalyzer
         for (int k = 0; k < consumed; k++)
             chunk[k] = tokens[i + k];
 
-        var span = TextSpan.FromBounds(t1.Span.Start, tWord2.Span.End);
-        string suggestion = MatchCapitalization(combined, t1.Text);
-
-        ReportFixes(
-            collector,
-            chunk,
-            UkrainianRuleCatalog.SpacingPdfHyphenationId,
-            [SuggestedFix.Merge(span, suggestion, 0.95f)]);
-        collector.ClaimSpan(span);
+        ReportMerge(collector, chunk, UkrainianRuleCatalog.SpacingPdfHyphenationId, MatchCapitalization(combined, t1.Text), 0.95f);
         return consumed;
+    }
+
+    private bool TryGetStandardLexiconFrequency(ReadOnlySpan<char> word, out byte frequency)
+    {
+        frequency = 0;
+        if (!_lexicon.TryGetFrequencyAndTags(word, out byte freq, out UkMorphologyTag[] tags))
+            return false;
+
+        if (IsAllBadOrSubstandard(tags))
+            return false;
+
+        frequency = freq;
+        return true;
+    }
+
+    private static bool IsAllBadOrSubstandard(UkMorphologyTag[] tags)
+    {
+        if (tags.Length == 0)
+            return false;
+
+        for (int i = 0; i < tags.Length; i++)
+        {
+            if ((tags[i].Features & (GrammarFeatures.Bad | GrammarFeatures.Substandard)) == 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static ulong ResolvePrecedingWordHash(IReadOnlyList<Token> tokens, int idx)
+    {
+        for (int k = idx - 1; k >= 0; k--)
+        {
+            if (tokens[k].IsWhitespaceOrNewLine)
+                continue;
+
+            return tokens[k].Kind == TokenKind.Word
+                ? MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(tokens[k].NormalizedText))
+                : 0UL;
+        }
+
+        return 0UL;
+    }
+
+    private static ulong ResolveFollowingWordHash(IReadOnlyList<Token> tokens, int idx)
+    {
+        for (int k = idx + 1; k < tokens.Count; k++)
+        {
+            if (tokens[k].IsWhitespaceOrNewLine)
+                continue;
+
+            return tokens[k].Kind == TokenKind.Word
+                ? MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(tokens[k].NormalizedText))
+                : 0UL;
+        }
+
+        return 0UL;
+    }
+
+    private void ReportMerge(
+        IDiagnosticCollector collector,
+        Token[] chunk,
+        RuleId ruleId,
+        string replacement,
+        float confidence)
+    {
+        var span = TextSpan.FromBounds(chunk[0].Span.Start, chunk[^1].Span.End);
+        ReportFixes(collector, chunk, ruleId, [SuggestedFix.Merge(span, replacement, confidence)], confidence: confidence);
+        collector.ClaimSpan(span);
+    }
+
+    private static bool HasElongationRun3Plus(ReadOnlySpan<char> word)
+    {
+        int run = 1;
+        for (int i = 1; i < word.Length; i++)
+        {
+            if (word[i] == word[i - 1])
+            {
+                if (++run >= 3)
+                    return true;
+            }
+            else
+            {
+                run = 1;
+            }
+        }
+
+        return false;
     }
 
     private static bool ContainsOnlySpaces(string text)

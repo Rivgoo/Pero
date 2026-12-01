@@ -7,7 +7,7 @@ using Pero.Engine.Spelling.Penalty;
 namespace Pero.Engine.Spelling.Fuzzy;
 
 /// <summary>
-/// Thread-safe, branch-and-bound weighted Damerau-Levenshtein searcher traversing <see cref="FstAutomatonReader"/>
+/// Thread-safe, branch-and-bound kinematics-weighted Damerau-Levenshtein searcher traversing <see cref="FstAutomatonReader"/>
 /// using stack-allocated per-request DP buffers, strict edit-distance pruning, Top-K retention,
 /// zero-allocation rejection on full pools, bounded caching, and a strict node-visit budget.
 /// </summary>
@@ -66,20 +66,22 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
     {
         int len = targetWord.Length;
         Span<float> posMultipliers = stackalloc float[len];
-        Span<float> insertionCosts = stackalloc float[len];
+        Span<float> deletionCosts = stackalloc float[len];
 
         for (int i = 0; i < len; i++)
         {
             posMultipliers[i] = _penaltyMatrix.GetPositionalMultiplier(i, len);
-            insertionCosts[i] = _penaltyMatrix.GetInsertionCost(targetWord[i]);
+            deletionCosts[i] = _penaltyMatrix.GetDeletionCost(targetWord[i]);
         }
 
         var scratchpad = new MatcherScratchpad(
             posMultipliers,
-            insertionCosts,
+            deletionCosts,
             _penaltyMatrix,
             _options.TranspositionCost,
-            _options.RepeatedCharCost);
+            _options.CrossHandTranspositionCost,
+            _options.RepeatedCharCost,
+            _options.FatFingerCost);
 
         int maxRows = Math.Min(len + 4, FuzzySearchOptions.HardMaxDepthBuffer);
         int rowLength = len + 1;
@@ -153,7 +155,7 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
         {
             float finalDistance = currentState.GetFinalDistance();
             if (finalDistance <= dynamicBound)
-                TryCaptureCandidate(reader, payloadOffset, currentWord[..depth], finalDistance, pool);
+                TryCaptureCandidate(reader, payloadOffset, currentWord[..depth], targetWord.Length, finalDistance, pool);
         }
 
         int nextDepth = depth + 1;
@@ -203,9 +205,13 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
         FstAutomatonReader reader,
         int payloadOffset,
         ReadOnlySpan<char> form,
+        int targetWordLength,
         float distance,
         CandidatePool pool)
     {
+        if (targetWordLength >= 6 && form.Length <= targetWordLength - 4 && distance > 1.35f)
+            return;
+
         if (!reader.TryReadForwardPayload(payloadOffset, out byte frequency, out int ruleIdsOffset, out ushort ruleCount) ||
             ruleCount == 0)
         {

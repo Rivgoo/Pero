@@ -1,35 +1,56 @@
-using System.Text.RegularExpressions;
 using Pero.Core.Pipeline;
 
 namespace Pero.Languages.Uk_UA.Components.Spelling.Heuristics;
 
-public sealed partial class SurzhykSuffixHeuristic(float editCost = 0.45f, float confidence = 0.80f) : ISpellingHeuristic
+public sealed class SurzhykSuffixHeuristic(float editCost = 0.35f, float confidence = 0.85f) : ISpellingHeuristic
 {
+    private static readonly (string Source, string Target)[] _inlineRules =
+    [
+        ("ірова", "юва"),
+        ("ірова", "ува"),
+        ("ірова", "ова"),
+        ("щик", "ник"),
+        ("чик", "яр"),
+        ("ев", "ов"),
+        ("ов", "ев"),
+        ("ев", "ив")
+    ];
+
     public string Name => "Ukrainian.SurzhykSuffix";
 
     public void Generate(ReadOnlySpan<char> word, ICollection<HeuristicCandidate> output)
     {
+        ArgumentNullException.ThrowIfNull(output);
+
         if (word.Length < 4)
             return;
 
-        string? text = null;
+        string? materialized = null;
+        HashSet<string>? emitted = null;
 
-        if (IrovatyRegex().IsMatch(word))
+        for (int r = 0; r < _inlineRules.Length; r++)
         {
-            text ??= word.ToString();
-            output.Add(new HeuristicCandidate(IrovatyRegex().Replace(text, "юват$1"), editCost, confidence, Name));
-        }
+            (string source, string target) = _inlineRules[r];
+            int hitIdx = word.IndexOf(source.AsSpan(), StringComparison.Ordinal);
+            if (hitIdx < 0)
+                continue;
 
-        if (ShtykRegex().IsMatch(word))
-        {
-            text ??= word.ToString();
-            output.Add(new HeuristicCandidate(ShtykRegex().Replace(text, "ник$1"), editCost, confidence, Name));
+            materialized ??= word.ToString();
+            emitted ??= new HashSet<string>(StringComparer.Ordinal);
+
+            int searchFrom = hitIdx;
+            while (searchFrom >= 0 && searchFrom <= materialized.Length - source.Length)
+            {
+                string candidate = string.Concat(
+                    materialized.AsSpan(0, searchFrom),
+                    target,
+                    materialized.AsSpan(searchFrom + source.Length));
+
+                if (emitted.Add(candidate))
+                    output.Add(new HeuristicCandidate(candidate, editCost, confidence, Name));
+
+                searchFrom = materialized.IndexOf(source, searchFrom + 1, StringComparison.Ordinal);
+            }
         }
     }
-
-    [GeneratedRegex("іроват(и|ь)$", RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 25)]
-    private static partial Regex IrovatyRegex();
-
-    [GeneratedRegex("щик(а|у|ом|ів)?$", RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 25)]
-    private static partial Regex ShtykRegex();
 }

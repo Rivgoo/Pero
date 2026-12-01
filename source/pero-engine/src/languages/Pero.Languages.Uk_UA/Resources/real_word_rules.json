@@ -1,0 +1,24 @@
+{
+  "energyMarginThreshold": 1.85,
+  "rareWordEnergyMarginThreshold": 1.45,
+  "maxBiomechanicalDistance": 0.45,
+  "minTrigramScore": 60,
+  "minLeftBigramScore": 80,
+  "minRightBigramScore": 60,
+  "minSentenceWordCount": 3,
+  "unconditionalSplitMerges": {
+    "на приклад": "наприклад",
+    "в загалі": "взагалі",
+    "на справді": "насправді",
+    "на решті": "нарешті",
+    "до речі": "до речі"
+  },
+  "russianAutocorrectOverrides": {
+    "привет": "привіт",
+    "спасибо": "спасибі",
+    "хорошо": "добре",
+    "пожалуйста": "будь ласка",
+    "сейчас": "зараз",
+    "конечно": "звісно"
+  }
+}

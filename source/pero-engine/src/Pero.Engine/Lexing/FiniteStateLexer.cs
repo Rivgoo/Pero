@@ -11,6 +11,8 @@ namespace Pero.Engine.Lexing;
 /// </summary>
 public sealed class FiniteStateLexer : ILexer
 {
+    private const char CombiningAcuteAccent = '\u0301';
+
     private readonly LexerOptions _options;
 
     public FiniteStateLexer(LexerOptions? options = null) =>
@@ -25,7 +27,7 @@ public sealed class FiniteStateLexer : ILexer
 
         var tokens = new List<Token>(fragments.Count * 4);
 
-        foreach (var fragment in fragments)
+        foreach (TextFragment fragment in fragments)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -111,7 +113,7 @@ public sealed class FiniteStateLexer : ILexer
     private int ConsumeWord(string text, int startCursor)
     {
         int cursor = startCursor;
-        var internalPredicate = _options.IsInternalWordCharacter;
+        InternalWordCharacterPredicate? internalPredicate = _options.IsInternalWordCharacter;
 
         while (cursor < text.Length && Rune.TryGetRuneAt(text, cursor, out Rune next))
         {
@@ -202,6 +204,8 @@ public sealed class FiniteStateLexer : ILexer
 
     public static TokenTraits ComputeWordTraits(string value)
     {
+        ArgumentNullException.ThrowIfNull(value);
+
         TokenTraits traits = TokenTraits.None;
         bool firstLetterSeen = false;
         bool firstIsUpper = false;
@@ -212,13 +216,19 @@ public sealed class FiniteStateLexer : ILexer
 
         foreach (char c in value)
         {
+            if (c == CombiningAcuteAccent)
+            {
+                traits |= TokenTraits.ContainsStressMark;
+                continue;
+            }
+
             if (c is '\'' or '’' or 'ʼ')
             {
                 traits |= TokenTraits.ContainsApostrophe;
                 continue;
             }
 
-            if (c == '-')
+            if (c is '-' or '\u2010' or '\u2011')
             {
                 traits |= TokenTraits.ContainsHyphen;
                 continue;
@@ -234,9 +244,15 @@ public sealed class FiniteStateLexer : ILexer
                 continue;
 
             if (IsCyrillicLetter(c))
+            {
                 traits |= TokenTraits.ContainsCyrillic;
+                if (IsRussianOnlyCyrillic(c))
+                    traits |= TokenTraits.ContainsRussianOnlyCyrillic;
+            }
             else if (IsLatinLetter(c))
+            {
                 traits |= TokenTraits.ContainsLatin;
+            }
 
             bool isUpper = char.IsUpper(c);
             bool isLower = char.IsLower(c);
@@ -276,6 +292,8 @@ public sealed class FiniteStateLexer : ILexer
 
     public static void AssignAdjacencyTraits(List<Token> tokens)
     {
+        ArgumentNullException.ThrowIfNull(tokens);
+
         for (int i = 0; i < tokens.Count; i++)
         {
             Token current = tokens[i];
@@ -304,5 +322,6 @@ public sealed class FiniteStateLexer : ILexer
     }
 
     private static bool IsCyrillicLetter(char c) => c is (>= '\u0400' and <= '\u04FF') or (>= '\u0500' and <= '\u052F');
+    private static bool IsRussianOnlyCyrillic(char c) => c is 'ы' or 'э' or 'ъ' or 'ё' or 'Ы' or 'Э' or 'Ъ' or 'Ё';
     private static bool IsLatinLetter(char c) => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
 }

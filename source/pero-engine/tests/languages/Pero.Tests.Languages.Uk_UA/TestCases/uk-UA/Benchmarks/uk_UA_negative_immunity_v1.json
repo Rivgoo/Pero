@@ -1,0 +1,2007 @@
+{
+  "schemaVersion": "1.0.0",
+  "language": "uk-UA",
+  "description": "Clean Ukrainian prose & stress-mark immunity suite (seed=82456).",
+  "cases": [
+    {
+      "id": "NEG-CLEAN-0001",
+      "category": "CleanUkrainianProse",
+      "input": "Учені розуміли будову речовин як послідовність сполучення атомів у їхніх молекулах.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0002",
+      "category": "CleanUkrainianProse",
+      "input": "Звідки ж мито візьметься?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0003",
+      "category": "CleanUkrainianProse",
+      "input": "Скажіть, будь ласка, як ви вважаєте, яку позицію тут треба змінити або скасувати?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0004",
+      "category": "StressMarkTransparency",
+      "input": "Пе́реходимо до виступів від фракцій.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0005",
+      "category": "CleanUkrainianProse",
+      "input": "Наведу лише кілька прикладів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0006",
+      "category": "CleanUkrainianProse",
+      "input": "До вас висувають претензії як до першого заступника міністра фінансів з приводу спрямування дотацій.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0007",
+      "category": "CleanUkrainianProse",
+      "input": "Прошу проголосувати цю пропозицію.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0008",
+      "category": "StressMarkTransparency",
+      "input": "І на́разі ми говоримо про черговий скандал, який, можливо, буде.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0009",
+      "category": "CleanUkrainianProse",
+      "input": "Пропоную цей проект прийняти в першому читанні.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0010",
+      "category": "CleanUkrainianProse",
+      "input": "Переважна більшість поправок, внесених народними депутатами для вдосконалення прийнятого в першому читанні законопроекту, врахована.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0011",
+      "category": "CleanUkrainianProse",
+      "input": "Проте аргументи краєзнавця так і не почули.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0012",
+      "category": "StressMarkTransparency",
+      "input": "І ми́ маємо керуватись тільки і тільки законом.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0013",
+      "category": "CleanUkrainianProse",
+      "input": "Тобто, передбачається ввести платність невиробничих запасів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0014",
+      "category": "CleanUkrainianProse",
+      "input": "Глибоко впевнений, що на їх вирішення також не можна жаліти коштів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0015",
+      "category": "CleanUkrainianProse",
+      "input": "На сьогоднішній день немає єдиної загальноприйнятої класифікації грибів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0016",
+      "category": "StressMarkTransparency",
+      "input": "Це́ не має значення, це вже принцип.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0017",
+      "category": "CleanUkrainianProse",
+      "input": "Особливо це стосується держав системи загального права.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0018",
+      "category": "CleanUkrainianProse",
+      "input": "Є багато випадків, коли це вирішують колегіальні органи.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0019",
+      "category": "CleanUkrainianProse",
+      "input": "Реєстратор повинен передати відскановані копії документів до податкової разом із даними з реєстраційної карти.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0020",
+      "category": "StressMarkTransparency",
+      "input": "Дя́кую вам за те, що вклалися в відведений час.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0021",
+      "category": "CleanUkrainianProse",
+      "input": "Учні дізналися, як правильно зупиняти умовну кровотечу, фіксувати кінцівки при переломах та проводити реанімаційні заходи.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0022",
+      "category": "CleanUkrainianProse",
+      "input": "Так би у нас були і автомобілі, і комбайни і все інше.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0023",
+      "category": "CleanUkrainianProse",
+      "input": "Загроза є велика зриву проведення весняно-польових робіт.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0024",
+      "category": "StressMarkTransparency",
+      "input": "Ти́м паче, що серед рекомендованих є одна жінка, давайте сьогодні затвердимо кандидатури, щоб люди не чекали.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0025",
+      "category": "CleanUkrainianProse",
+      "input": "Виходячи з вищезгаданого, я пропоную підтримати цей законопроект і прийняти його за основу.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0026",
+      "category": "CleanUkrainianProse",
+      "input": "Практика диференційованого викладання спонукає вчителів поступово змінювати пріоритети у своїй роботі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0027",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги, відомо, що мова є душею нації.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0028",
+      "category": "StressMarkTransparency",
+      "input": "А в на́с початок весняно-польових робіт.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0029",
+      "category": "CleanUkrainianProse",
+      "input": "Інші радіоізотопи будуть вже випадати.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0030",
+      "category": "CleanUkrainianProse",
+      "input": "Адже якщо не подолаємо вето, то справді затягнемо вирішення цих питань.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0031",
+      "category": "CleanUkrainianProse",
+      "input": "Хороші слова, вже й апостоли до нас звертаються.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0032",
+      "category": "StressMarkTransparency",
+      "input": "То́й же миттю усвідомив, що має справу з іноземцем, який, певне, захоче запитати про дорогу.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0033",
+      "category": "CleanUkrainianProse",
+      "input": "Також він вважав, що життя зароджується із первісного слизу, що утворився внаслідок змішування землі і води.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0034",
+      "category": "CleanUkrainianProse",
+      "input": "Конкретизовано положення проекту програми в частині управління відкритими акціонерними товариствами, що утворені в процесі приватизації.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0035",
+      "category": "CleanUkrainianProse",
+      "input": "Це питання не раз розглядалося міністерствами, відомствами.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0036",
+      "category": "StressMarkTransparency",
+      "input": "А та́кож змінити умови їх фінансування, не допустити безвідповідального закриття учбових закладів на селі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0037",
+      "category": "CleanUkrainianProse",
+      "input": "Давайте разом допоможемо нашим захисникам.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0038",
+      "category": "CleanUkrainianProse",
+      "input": "Адже фашистських злочинців ми переслідуємо до цього часу.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0039",
+      "category": "CleanUkrainianProse",
+      "input": "Саме ця система менеджменту, саме ця система адміністративно-територіального устрою дасть можливість сформувати базовий рівень громад.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0040",
+      "category": "StressMarkTransparency",
+      "input": "Її́ вирощували заради листя та коріння так само, як петрушку чи коріандр.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0041",
+      "category": "CleanUkrainianProse",
+      "input": "Цей як ми говорили з експертами, що вони нам пояснюють.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0042",
+      "category": "CleanUkrainianProse",
+      "input": "Маю на увазі боротьбу з мафією, спекуляцією.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0043",
+      "category": "CleanUkrainianProse",
+      "input": "На сьогоднішній день це семиденний термін.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0044",
+      "category": "StressMarkTransparency",
+      "input": "Ві́дновлюється попередня практика прийняття бюджету разом зі змінами оподаткування.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0045",
+      "category": "CleanUkrainianProse",
+      "input": "Нічого більше й не скажеш.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0046",
+      "category": "CleanUkrainianProse",
+      "input": "Це ви хочете внести як зміни до закону?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0047",
+      "category": "CleanUkrainianProse",
+      "input": "Утримували бджіл у штучно виготовлених вуликах, які називались колоди, дуплянки, сапети.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0048",
+      "category": "StressMarkTransparency",
+      "input": "То́му поки що щодо енергозабезпечення нашої цивілізації серйозних альтернатив тепловій і ядерній енергетиці немає.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0049",
+      "category": "CleanUkrainianProse",
+      "input": "Перше, що стосується суддів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0050",
+      "category": "CleanUkrainianProse",
+      "input": "Зима різко переходить у літо, оминаючи весну.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0051",
+      "category": "CleanUkrainianProse",
+      "input": "І, безумовно, сільська школа потребує високопрофесійного вчителя, не переобтяженого матеріальними проблемами.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0052",
+      "category": "StressMarkTransparency",
+      "input": "Я ва́с прошу якось підтримати цей департамент.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0053",
+      "category": "CleanUkrainianProse",
+      "input": "Але ми сприйняли це рішення.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0054",
+      "category": "CleanUkrainianProse",
+      "input": "Да, я думаю, що буде можливість.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0055",
+      "category": "CleanUkrainianProse",
+      "input": "З давніх часів у культурах усіх народів мистецтво лікування розглядали в моральному та релігійному аспектах.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0056",
+      "category": "StressMarkTransparency",
+      "input": "То́бто рішення, голоси розділилися.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0057",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги, цей додатковий протокол, дійсно, спрямований на підвищення ефективності дієвості міжнародного режиму нерозповсюдження ядерної зброї.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0058",
+      "category": "CleanUkrainianProse",
+      "input": "Власне, свідчить про особливу цільність його характеру.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0059",
+      "category": "CleanUkrainianProse",
+      "input": "Розгорнуті жнива, сьогодні в сільському господарстві ви знаєте яка ситуація.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0060",
+      "category": "StressMarkTransparency",
+      "input": "Ко́нтроль за виконанням цієї постанови покласти на тимчасову слідчу комісію.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0061",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги, пропозиція зрозуміла?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0062",
+      "category": "CleanUkrainianProse",
+      "input": "Створення та забезпечення функціонування єдиної системи селекції у тваринництві по всій державі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0063",
+      "category": "CleanUkrainianProse",
+      "input": "Але ви не переконали своїх колег.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0064",
+      "category": "StressMarkTransparency",
+      "input": "Чи́малі суми бюджетних коштів було витрачено на реалізацію цільових програм селекції в тваринництві, птахівництві та рослинництві.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0065",
+      "category": "CleanUkrainianProse",
+      "input": "Це - і створення митниці, і введення відповідного прикордонного режиму та й багато дечого іншого.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0066",
+      "category": "CleanUkrainianProse",
+      "input": "Це має бути виконано і з вимоги справедливості, і елементарної порядності.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0067",
+      "category": "CleanUkrainianProse",
+      "input": "Читав, і мої зіниці розширювалися, як футбольні м'ячі від накачування.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0068",
+      "category": "StressMarkTransparency",
+      "input": "За́пишіться, будь ласка, колеги.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0069",
+      "category": "CleanUkrainianProse",
+      "input": "Наш моніторинговий центр він потребує фінансування капітального ремонту.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0070",
+      "category": "CleanUkrainianProse",
+      "input": "Стосовно ваших слів про те, що я сказав, ніби підприємства не перераховують платежі в бюджет.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0071",
+      "category": "CleanUkrainianProse",
+      "input": "А противникам державного замовлення скажу: що це за держава, яка не торгує?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0072",
+      "category": "StressMarkTransparency",
+      "input": "Ди́ректори заводів мені скаржаться на нього.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0073",
+      "category": "CleanUkrainianProse",
+      "input": "Але, на жаль, такий практичний спосіб нашими банками відкидається, вважається антидержавним.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0074",
+      "category": "CleanUkrainianProse",
+      "input": "Тоді б ми зберегли молоді лікарські кадри.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0075",
+      "category": "CleanUkrainianProse",
+      "input": "Тому зараз потрібні виступи з мотивів голосування.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0076",
+      "category": "StressMarkTransparency",
+      "input": "Ви́корінюють борщівник хімічним та механічним способами.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0077",
+      "category": "CleanUkrainianProse",
+      "input": "Запропоновано також при його видачі не враховувати наявність заборгованості перед бюджетом.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0078",
+      "category": "CleanUkrainianProse",
+      "input": "Голова тимчасової робочої групи і чотири представника фракцій, які за результатами виборів набрали найбільшу кількість голосів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0079",
+      "category": "CleanUkrainianProse",
+      "input": "Бюджет минулого року виконувався у наступних макроекономічних умовах.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0080",
+      "category": "StressMarkTransparency",
+      "input": "І є́ відповідна стаття в бюджеті, отже нам не потрібно нічого міняти, вона перевірена.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0081",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги, шановні народні депутати!",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0082",
+      "category": "CleanUkrainianProse",
+      "input": "Тобто мова іде про досить серйозні фінансові надходження до національної економіки.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0083",
+      "category": "CleanUkrainianProse",
+      "input": "Зазвичай цей набір визначається на початку проекту та керується згідно зі встановленим планом.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0084",
+      "category": "StressMarkTransparency",
+      "input": "І всі́ чудово розуміють, що не могли бути підписані ці угоди без дозволу антимонопольного комітету.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0085",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги, прошу підтримати депутатські запити для направлення їх за вказаними адресами.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0086",
+      "category": "CleanUkrainianProse",
+      "input": "Не може ж перериватися наступність у діяльності такого серйозного органу.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0087",
+      "category": "CleanUkrainianProse",
+      "input": "Це суперечить нашим інтересам, і позиція теперішньої польської влади не має бути для нас вирішальною.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0088",
+      "category": "StressMarkTransparency",
+      "input": "Не́ в останню чергу за своє вміння зависати на одному місці годинами при західному вітрі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0089",
+      "category": "CleanUkrainianProse",
+      "input": "Ти посмієш думати – буде кара.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0090",
+      "category": "CleanUkrainianProse",
+      "input": "Звертаюся до всіх, хто бере участь в обговоренні.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0091",
+      "category": "CleanUkrainianProse",
+      "input": "І будемо слухати наступного доповідача.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0092",
+      "category": "StressMarkTransparency",
+      "input": "Ви́ погоджуєте кредитний проект, і там є специфічні умови, які ви або приймаєте, або не приймаєте.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0093",
+      "category": "CleanUkrainianProse",
+      "input": "Покажіть на електронному табло список народних депутатів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0094",
+      "category": "CleanUkrainianProse",
+      "input": "Я просив би, щоб ви дали відповідь на це питання.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0095",
+      "category": "CleanUkrainianProse",
+      "input": "Вони складаються з трьох основних структурних компонентів: поверхневого апарату, цитоплазми та ядра.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0096",
+      "category": "StressMarkTransparency",
+      "input": "Що́ порушувалось питання, чому розглядаються два, а інші?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0097",
+      "category": "CleanUkrainianProse",
+      "input": "Вели лінійку молодші школярі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0098",
+      "category": "CleanUkrainianProse",
+      "input": "Особливу увагу приділимо питанню поверненню незаконно викрадених українських дітей.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0099",
+      "category": "CleanUkrainianProse",
+      "input": "І в цьому, шановні колеги, ми з вами повинні бути переконані.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0100",
+      "category": "StressMarkTransparency",
+      "input": "То́ хіба можна красти у людей їхні гроші, які вони чесною працею заробили?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0101",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги, ми почули позицію комітету.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0102",
+      "category": "CleanUkrainianProse",
+      "input": "То ми будемо наполягати на цій процедурі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0103",
+      "category": "CleanUkrainianProse",
+      "input": "Я як волинянин також приєднуюся до цього запиту.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0104",
+      "category": "StressMarkTransparency",
+      "input": "Одна́к так було не завжди.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0105",
+      "category": "CleanUkrainianProse",
+      "input": "Я хотів би, щоб колега спочатку порахував, а потім говорив, що невраховане.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0106",
+      "category": "CleanUkrainianProse",
+      "input": "Тому у нас розвалилась вся система.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0107",
+      "category": "CleanUkrainianProse",
+      "input": "Міністрів про довірчі товариства містять норми при додержанні яких зловживань можна було б уникнути.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0108",
+      "category": "StressMarkTransparency",
+      "input": "Чи́ не забуде тепер про обіцяний ремонт цієї будівлі?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0109",
+      "category": "CleanUkrainianProse",
+      "input": "Одним з таких важелів і є податки.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0110",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги, я хочу, щоб ви заспокоїлися.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0111",
+      "category": "CleanUkrainianProse",
+      "input": "Сад має яскраво виражену основну вісь композиції — розташування елементів і конструкцій підкорене чіткій геометрії й симетрії.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0112",
+      "category": "StressMarkTransparency",
+      "input": "Я чо́му, власне, про це говорю?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0113",
+      "category": "CleanUkrainianProse",
+      "input": "Звичайно, її можна розглянути та вирішити в більш широкому плані.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0114",
+      "category": "CleanUkrainianProse",
+      "input": "Таким чином, шановні колеги, прошу уваги!",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0115",
+      "category": "CleanUkrainianProse",
+      "input": "Якщо він вважає за необхідне, хай подає.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0116",
+      "category": "StressMarkTransparency",
+      "input": "Але́, тим не менше, я переконаний, що в залі ведеться не професійна, а політична дискусія.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0117",
+      "category": "CleanUkrainianProse",
+      "input": "Хоч і не дуже обачний.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0118",
+      "category": "CleanUkrainianProse",
+      "input": "А весняний день рік годує.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0119",
+      "category": "CleanUkrainianProse",
+      "input": "Що відбувається у війську, якщо віддають здорову дитину, а вона повертається хворою?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0120",
+      "category": "StressMarkTransparency",
+      "input": "Ко́лись, як вона була маленькою дівчинкою, ранки не приносили їй жодної насолоди.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0121",
+      "category": "CleanUkrainianProse",
+      "input": "Конфлікт будується на протиставленні двох родин — щіткаря і фабриканта зброї, професора й винахідника отруйних газів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0122",
+      "category": "CleanUkrainianProse",
+      "input": "Безумовно те, що сьогодні буде відбуватися в сесійному залі - це не є політична реформа.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0123",
+      "category": "CleanUkrainianProse",
+      "input": "Прошу народних депутатів зосередитися.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0124",
+      "category": "StressMarkTransparency",
+      "input": "Ра́зом гралися, бігали засніженими широкими просторами, роздивлялися прегарне небо, особливо красиве, коли було видно північне сяйво.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0125",
+      "category": "CleanUkrainianProse",
+      "input": "Зазначений процес сучасною правовою наукою охоплюється поняттям «конституціоналізм».",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0126",
+      "category": "CleanUkrainianProse",
+      "input": "І друга тема, яку би я хотів підняти.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0127",
+      "category": "CleanUkrainianProse",
+      "input": "Не нижче, перепрошую, не нижче безперечно - це є державною соціальною гарантією.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0128",
+      "category": "StressMarkTransparency",
+      "input": "Адже́ раніше офіційне закриття відбувалося в неділю опівдні.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0129",
+      "category": "CleanUkrainianProse",
+      "input": "Це їхня така страшна помста, бо вони не хочуть ділитися своїми прибутками.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0130",
+      "category": "CleanUkrainianProse",
+      "input": "Адже зараз спеціалістів у сільському господарстві, зокрема вчених агрономів, забагато.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0131",
+      "category": "CleanUkrainianProse",
+      "input": "Цей вид мистецтва зародився в глибоку давнину — з первісних обрядів, тотемних танців, з копіювання повадок тварин.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0132",
+      "category": "StressMarkTransparency",
+      "input": "Ду́маю, за нього потрібно проголосувати.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0133",
+      "category": "CleanUkrainianProse",
+      "input": "Прошу проаналізувати тих, хто утримався, хто був проти, і підтримати пропозицію на повторне перше читання.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0134",
+      "category": "CleanUkrainianProse",
+      "input": "Квіткова королева дійсно має чорний колір і виглядає так, ніби на неї розпорошили фарбу.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0135",
+      "category": "CleanUkrainianProse",
+      "input": "Гребінь одиночний, дуже великий, прямий.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0136",
+      "category": "StressMarkTransparency",
+      "input": "Але́ меланхолія, наче сіра хмара, інколи заступає життя.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0137",
+      "category": "CleanUkrainianProse",
+      "input": "Він залишив записку, де пояснив, що йде з життя через безвихідь.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0138",
+      "category": "CleanUkrainianProse",
+      "input": "Спасибі, я це ставив на голосування, потрібно було підтримати.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0139",
+      "category": "CleanUkrainianProse",
+      "input": "Тепер що стосується стосовно законопроекту.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0140",
+      "category": "StressMarkTransparency",
+      "input": "Че́сно кажучи, я на неї пішла з чіткою готовністю, що буде нудненько.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0141",
+      "category": "CleanUkrainianProse",
+      "input": "Я тільки попросив би, поки йдуть запитання, не сперечатися щодо партій.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0142",
+      "category": "CleanUkrainianProse",
+      "input": "Для порівняння та подальшого аналізу варто ознайомитися з практикою залучення до кримінального судочинства присяжних інших країн.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0143",
+      "category": "CleanUkrainianProse",
+      "input": "Майко, будь ласка мікрофон.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0144",
+      "category": "StressMarkTransparency",
+      "input": "Жи́ття і господарська діяльність людини пов’язані з прісними водами.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0145",
+      "category": "CleanUkrainianProse",
+      "input": "Юридичну оцінку повинні зробити правові органи.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0146",
+      "category": "CleanUkrainianProse",
+      "input": "Року нам мало, щоб з цим справитися.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0147",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні колеги народні депутати, ми переходимо до розгляду питань порядку денного.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0148",
+      "category": "StressMarkTransparency",
+      "input": "Хто́ підтримує, прошу проголосувати.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0149",
+      "category": "CleanUkrainianProse",
+      "input": "У мене, як і у мільйонів українців, питання до уряду.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0150",
+      "category": "CleanUkrainianProse",
+      "input": "Кому відшкодовуються ці кошти?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0151",
+      "category": "CleanUkrainianProse",
+      "input": "У нього входять спеціалісти різного рівня кваліфікації та різної професійної спрямованості.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0152",
+      "category": "StressMarkTransparency",
+      "input": "Зби́райте і купуйте тільки ті гриби, про які вам відомо, що вони їстівні.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0153",
+      "category": "CleanUkrainianProse",
+      "input": "Це ви прокурору, будь ласка.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0154",
+      "category": "CleanUkrainianProse",
+      "input": "А ми не її зараз голосували, ні?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0155",
+      "category": "CleanUkrainianProse",
+      "input": "Влада перейшла межу, межу, за якою йде тупа фальсифікації і повне нехтування людиною.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0156",
+      "category": "StressMarkTransparency",
+      "input": "Пи́тання стоїть про поповнення обігових коштів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0157",
+      "category": "CleanUkrainianProse",
+      "input": "Тому що, дійсно, якось в цьому руслі культура наче упосліджена.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0158",
+      "category": "CleanUkrainianProse",
+      "input": "Тому і ставиться на голосування, вибачте мені.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0159",
+      "category": "CleanUkrainianProse",
+      "input": "Будуть спеціальні комісії, вони і визначать обсяг володіння мовою.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0160",
+      "category": "StressMarkTransparency",
+      "input": "У ра́зі незгоди її власника на добровільний викуп земельної ділянки для суспільних потреб за рішенням суду.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0161",
+      "category": "CleanUkrainianProse",
+      "input": "А законопроект, який вам роздано, сьогодні треба прийняти як закон.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0162",
+      "category": "CleanUkrainianProse",
+      "input": "Розраховую на ваш конструктивізм і розуміння.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0163",
+      "category": "CleanUkrainianProse",
+      "input": "Оскарження постанов про накладення штрафів проводиться в судовому порядку.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0164",
+      "category": "StressMarkTransparency",
+      "input": "Ну́, або не задаватись такими думками й спостерігати, як райони перетворюються в своєрідні гетто.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0165",
+      "category": "CleanUkrainianProse",
+      "input": "У голову лізли всякі думки.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0166",
+      "category": "CleanUkrainianProse",
+      "input": "У зазначених цехах не повинні поєднуватись потоки сировини, напівфабрикатів і готових виробів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0167",
+      "category": "CleanUkrainianProse",
+      "input": "Для неї вже практично не існує кордонів та інших бар’єрів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0168",
+      "category": "StressMarkTransparency",
+      "input": "За́спокойтесь, нам треба вирішити технічні питання.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0169",
+      "category": "CleanUkrainianProse",
+      "input": "А далі якось у вас все змішалось, що і ті, і ті винні.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0170",
+      "category": "CleanUkrainianProse",
+      "input": "В процесі оцінки приватного майна українців обкрадають двічі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0171",
+      "category": "CleanUkrainianProse",
+      "input": "І я прошу припинити будь-які дискусії, зайняти робочі місця.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0172",
+      "category": "StressMarkTransparency",
+      "input": "І то́му ми повинні прийняти таке рішення і ці повноваження все-таки дати.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0173",
+      "category": "CleanUkrainianProse",
+      "input": "Подумайте над цим, бо наш час вийшов.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0174",
+      "category": "CleanUkrainianProse",
+      "input": "Весільна клятва, хай їй грець!",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0175",
+      "category": "CleanUkrainianProse",
+      "input": "У решті випадків вважають за краще працювати зі своїми.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0176",
+      "category": "StressMarkTransparency",
+      "input": "Бо́ я думаю, що від себе відвертають увагу, хто кого там фінансує з-за кордону.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0177",
+      "category": "CleanUkrainianProse",
+      "input": "Так от у своєму першому зверненні освітяни ставлять питання: освітянин повинен бути державною людиною.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0178",
+      "category": "CleanUkrainianProse",
+      "input": "Я звик вас бачити тут, ближче, я звик вас бачити ближче.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0179",
+      "category": "CleanUkrainianProse",
+      "input": "Шановні учасники урочистого засідання, високоповажні гості, дорогі співвітчизники!",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0180",
+      "category": "StressMarkTransparency",
+      "input": "Я про́шу всіх ознайомитися з цим пунктом закону.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0181",
+      "category": "CleanUkrainianProse",
+      "input": "І доповідь, і співдоповідь, і запитання, які...",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0182",
+      "category": "CleanUkrainianProse",
+      "input": "Видно, трошки не так.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0183",
+      "category": "CleanUkrainianProse",
+      "input": "Але, безумовно, вона також буде коригуватись.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0184",
+      "category": "StressMarkTransparency",
+      "input": "То́го разу я просто подякувала.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0185",
+      "category": "CleanUkrainianProse",
+      "input": "Ми з вами, наші батьки і прабатьки зуміли відстояти і захищати незалежність.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0186",
+      "category": "CleanUkrainianProse",
+      "input": "Оскільки ми партії поки що не розглядаємо, то є пропозиція розглянути лише для одного кандидата.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0187",
+      "category": "CleanUkrainianProse",
+      "input": "Зменшилася частка житла, що вводиться на селі.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0188",
+      "category": "StressMarkTransparency",
+      "input": "До́брого ранку, шановні народні депутати!",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0189",
+      "category": "CleanUkrainianProse",
+      "input": "Капітальне будівництво вугільної галузі опинилось у кризовому стані.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0190",
+      "category": "CleanUkrainianProse",
+      "input": "Ми гадаємо, що потребує державного втручання і підготовка керівництва педагогічних кадрів у цій сфері.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0191",
+      "category": "CleanUkrainianProse",
+      "input": "Якщо він у чомусь не підходить донецькій депутації, то це так і треба сказати.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0192",
+      "category": "StressMarkTransparency",
+      "input": "В у́мовах обмеженої видимості використовуються технічні засоби розвідки та спостереження.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0193",
+      "category": "CleanUkrainianProse",
+      "input": "І ми з вами потім проголосували це.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0194",
+      "category": "CleanUkrainianProse",
+      "input": "Також в поданні про затримання жодного доказу того, що особа може ухилятися, також немає.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0195",
+      "category": "CleanUkrainianProse",
+      "input": "Так, запишіться на запитання.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0196",
+      "category": "StressMarkTransparency",
+      "input": "Хто́ підтримує дану поправку, прошу проголосувати, будь ласка.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0197",
+      "category": "CleanUkrainianProse",
+      "input": "Вам успішної роботи, колеги.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0198",
+      "category": "CleanUkrainianProse",
+      "input": "Бужа пропозиція і від першого мікрофона.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-CLEAN-0199",
+      "category": "CleanUkrainianProse",
+      "input": "Вид і обсяг передстерилізації визначаються ступенем інфікованості інструментів, а спосіб стерилізації залежить від виду інструментів.",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "clean-prose",
+        "negative-immunity"
+      ]
+    },
+    {
+      "id": "NEG-STRESS-0200",
+      "category": "StressMarkTransparency",
+      "input": "Мо́жна поставити на голосування проект закону в цілому?",
+      "allowStyleInfoOnly": true,
+      "tags": [
+        "TYP-M03",
+        "negative-immunity"
+      ]
+    }
+  ]
+}

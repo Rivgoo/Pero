@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Pero.Core.Document;
 using Pero.Core.Lexicon;
 using Pero.Core.Morphology;
@@ -10,11 +11,24 @@ using Pero.Languages.Uk_UA.Models.Morphology;
 namespace Pero.Languages.Uk_UA.Components.Spelling.Context;
 
 /// <summary>
-/// Re-integrated Ukrainian morphological context scorer & inflectional paradigm expander
-/// operating strictly from externalized <c>morphology_agreement.json</c>.
+/// Ukrainian morphological context scorer, inflectional paradigm expander, and lexical-feature quality
+/// evaluator operating strictly from externalized <c>morphology_agreement.json</c>.
 /// </summary>
 public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<UkMorphologyTag>
 {
+    private static readonly FrozenSet<string> _infinitiveGoverningPredicates =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "треба", "потрібно", "можна", "варто", "слід", "необхідно", "важливо",
+            "можливо", "неможливо", "доцільно", "бажано", "легко", "важко", "складно",
+            "цікаво", "корисно", "пора", "годі", "нема", "нічого", "нікому", "ніде",
+            "хочу", "хочеш", "хоче", "хочемо", "хочете", "хочуть",
+            "можу", "можеш", "може", "можемо", "можете", "можуть",
+            "мушу", "мусиш", "мусить", "мусимо", "мусите", "мусять",
+            "маю", "маєш", "має", "маємо", "маєте", "мають",
+            "буду", "будеш", "буде", "будемо", "будете", "будуть"
+        }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     private readonly MorphologyAgreementProfile _profile;
 
     public UkMorphologicalContextScorer(MorphologyAgreementProfile profile)
@@ -34,54 +48,67 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
         Token? prevToken = sentence.GetPreviousSignificantToken(targetToken);
         Token? nextToken = sentence.GetNextSignificantToken(targetToken);
 
-        if (prevToken is not null &&
-            TryGetResolvedTag(morphologyLayer, prevToken, out UkMorphologyTag? prevTag) &&
-            prevTag is not null)
+        if (prevToken is { Kind: TokenKind.Word })
         {
-            if (prevTag.PartOfSpeech == PartOfSpeech.Preposition &&
-                _profile.PrepositionCases.TryGetValue(prevToken.NormalizedText, out GrammarCase[]? reqCases))
-            {
-                return new UkrainianAgreementContext(expectedCases: reqCases);
-            }
+            if (_infinitiveGoverningPredicates.Contains(prevToken.NormalizedText))
+                return new UkrainianAgreementContext(expectedPos: PartOfSpeech.Verb);
 
-            if (prevTag.PartOfSpeech == PartOfSpeech.Numeral &&
-                _profile.NumeralAgreements.TryGetValue(prevToken.NormalizedText, out NumeralExpectation? numExp))
+            IReadOnlyList<MorphologicalEntry> prevCandidates = morphologyLayer.GetCandidates(prevToken.DocumentIndex);
+            if (TryGetResolvedTag(morphologyLayer, prevToken, out UkMorphologyTag? prevTag) && prevTag is not null)
             {
-                return new UkrainianAgreementContext(
-                    expectedPos: numExp.ExpectedPos,
-                    expectedCases: numExp.Cases,
-                    expectedNumber: numExp.Number);
-            }
+                if (prevTag.PartOfSpeech == PartOfSpeech.Preposition &&
+                    _profile.PrepositionCases.TryGetValue(prevToken.NormalizedText, out GrammarCase[]? reqCases))
+                {
+                    return new UkrainianAgreementContext(expectedCases: reqCases);
+                }
 
-            if (prevTag.PartOfSpeech == PartOfSpeech.Adjective)
-            {
-                return new UkrainianAgreementContext(
-                    expectedPos: PartOfSpeech.Noun,
-                    expectedCases: prevTag.Case != GrammarCase.None ? [prevTag.Case] : null,
-                    expectedGender: prevTag.Number == GrammarNumber.Plural ? null : prevTag.Gender,
-                    expectedNumber: prevTag.Number != GrammarNumber.None ? prevTag.Number : null);
-            }
+                if (prevTag.PartOfSpeech == PartOfSpeech.Numeral &&
+                    _profile.NumeralAgreements.TryGetValue(prevToken.NormalizedText, out NumeralExpectation? numExp))
+                {
+                    return new UkrainianAgreementContext(
+                        expectedPos: numExp.ExpectedPos,
+                        expectedCases: numExp.Cases,
+                        expectedNumber: numExp.Number);
+                }
 
-            if (prevTag.PartOfSpeech is PartOfSpeech.Noun or PartOfSpeech.Pronoun &&
-                prevTag.Case == GrammarCase.Nominative)
-            {
-                return new UkrainianAgreementContext(
-                    expectedPos: PartOfSpeech.Verb,
-                    expectedGender: prevTag.Number == GrammarNumber.Plural ? null : prevTag.Gender,
-                    expectedNumber: prevTag.Number != GrammarNumber.None ? prevTag.Number : null);
+                if (prevTag.PartOfSpeech == PartOfSpeech.Adjective && AllCandidatesMatchPos(prevCandidates, PartOfSpeech.Adjective))
+                {
+                    (GrammarCase[]? cases, GrammarGender? gender, GrammarNumber? number) =
+                        AggregateNominalFeatures(prevCandidates, PartOfSpeech.Adjective);
+
+                    return new UkrainianAgreementContext(
+                        expectedPos: PartOfSpeech.Noun,
+                        expectedCases: cases,
+                        expectedGender: gender,
+                        expectedNumber: number);
+                }
+
+                if (prevTag.PartOfSpeech is PartOfSpeech.Noun or PartOfSpeech.Pronoun &&
+                    prevTag.Case == GrammarCase.Nominative &&
+                    AllCandidatesAreNominal(prevCandidates))
+                {
+                    return new UkrainianAgreementContext(
+                        expectedPos: PartOfSpeech.Verb,
+                        expectedGender: prevTag.Number == GrammarNumber.Plural ? null : prevTag.Gender,
+                        expectedNumber: prevTag.Number != GrammarNumber.None ? prevTag.Number : null);
+                }
             }
         }
 
-        if (nextToken is not null &&
-            TryGetResolvedTag(morphologyLayer, nextToken, out UkMorphologyTag? nextTag) &&
-            nextTag is not null &&
-            nextTag.PartOfSpeech is PartOfSpeech.Noun or PartOfSpeech.Pronoun)
+        if (nextToken is { Kind: TokenKind.Word })
         {
-            return new UkrainianAgreementContext(
-                expectedPos: PartOfSpeech.Adjective,
-                expectedCases: nextTag.Case != GrammarCase.None ? [nextTag.Case] : null,
-                expectedGender: nextTag.Number == GrammarNumber.Plural ? null : nextTag.Gender,
-                expectedNumber: nextTag.Number != GrammarNumber.None ? nextTag.Number : null);
+            IReadOnlyList<MorphologicalEntry> nextCandidates = morphologyLayer.GetCandidates(nextToken.DocumentIndex);
+            if (nextCandidates.Count > 0 && AllCandidatesAreNominal(nextCandidates))
+            {
+                (GrammarCase[]? cases, GrammarGender? gender, GrammarNumber? number) =
+                    AggregateNominalFeatures(nextCandidates, expectedNominal: null);
+
+                return new UkrainianAgreementContext(
+                    expectedPos: PartOfSpeech.Adjective,
+                    expectedCases: cases,
+                    expectedGender: gender,
+                    expectedNumber: number);
+            }
         }
 
         return UkrainianAgreementContext.Unconstrained;
@@ -108,6 +135,14 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
             if (seed.Source == "SymSpell.Split")
                 continue;
 
+            // Do not distort an already-agreeing ultra-high-confidence seed into a different inflection
+            if (seed.EditDistance <= 0.25f &&
+                seed.HeuristicConfidence >= 0.85f &&
+                ScoreAgreement(seed, ukContext) >= 0f)
+            {
+                continue;
+            }
+
             IReadOnlyList<MorphologicalEntry> analyses = lexicon.Analyze(seed.Word);
             if (analyses.Count == 0)
                 continue;
@@ -131,19 +166,28 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
                     if (!MatchesExpectation(form.Tag, ukContext))
                         continue;
 
-                    if (!expanded.ContainsKey(form.Form))
-                    {
-                        float inflectionPenalty = string.Equals(form.Form, seed.Word, StringComparison.Ordinal) ? 0f : 0.25f;
-                        expanded[form.Form] = new CorrectionCandidate<UkMorphologyTag>(
-                            form.Form,
-                            seed.EditDistance + inflectionPenalty,
-                            seed.Frequency,
-                            seed.BaseScore + inflectionPenalty,
-                            [form.Tag],
-                            seed.HeuristicConfidence,
-                            "MorphExpansion");
-                        addedForLemma++;
-                    }
+                    if (expanded.ContainsKey(form.Form))
+                        continue;
+
+                    bool isSameWord = string.Equals(form.Form, seed.Word, StringComparison.Ordinal);
+                    int extraDiff = ComputeTailDifference(seed.Word.AsSpan(), form.Form.AsSpan());
+                    float inflectionPenalty = isSameWord ? 0f : 0.35f + (0.12f * Math.Max(0, extraDiff - 1));
+
+                    byte formFreq = lexicon.TryGetFrequencyAndTags(form.Form.AsSpan(), out byte actualFreq, out _)
+                        ? actualFreq
+                        : seed.Frequency;
+
+                    float expandedConfidence = isSameWord ? seed.HeuristicConfidence : 0f;
+
+                    expanded[form.Form] = new CorrectionCandidate<UkMorphologyTag>(
+                        form.Form,
+                        seed.EditDistance + inflectionPenalty,
+                        formFreq,
+                        seed.BaseScore + inflectionPenalty,
+                        [form.Tag],
+                        expandedConfidence,
+                        "MorphExpansion");
+                    addedForLemma++;
                 }
             }
         }
@@ -168,6 +212,46 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
         }
 
         return Math.Clamp(bestScore, -1.0f, 1.0f);
+    }
+
+    public float ScoreLexicalFeatures(CorrectionCandidate<UkMorphologyTag> candidate)
+    {
+        if (candidate.Tagsets.Count == 0)
+            return 0f;
+
+        float minPenalty = float.MaxValue;
+        for (int i = 0; i < candidate.Tagsets.Count; i++)
+        {
+            GrammarFeatures features = candidate.Tagsets[i].Features;
+            float penalty = ComputeSingleTagFeaturePenalty(features);
+            if (penalty < minPenalty)
+                minPenalty = penalty;
+
+            if (minPenalty <= 0f)
+                return 0f;
+        }
+
+        return minPenalty == float.MaxValue ? 0f : minPenalty;
+    }
+
+    private static float ComputeSingleTagFeaturePenalty(GrammarFeatures features)
+    {
+        if ((features & (GrammarFeatures.Bad | GrammarFeatures.Vulgar | GrammarFeatures.Obscene)) != 0)
+            return 0.85f;
+
+        if ((features & (GrammarFeatures.Archaic | GrammarFeatures.Slang | GrammarFeatures.Substandard)) != 0)
+            return 0.50f;
+
+        if ((features & GrammarFeatures.Alternative) != 0)
+            return 0.45f;
+
+        if ((features & (GrammarFeatures.Rare | GrammarFeatures.Colloquial | GrammarFeatures.Variant)) != 0)
+            return 0.25f;
+
+        if ((features & GrammarFeatures.Orthography92) != 0)
+            return 0.15f;
+
+        return 0f;
     }
 
     private float ScoreSingleTag(UkMorphologyTag tag, UkrainianAgreementContext context)
@@ -205,6 +289,95 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
         }
 
         return score;
+    }
+
+    private static (GrammarCase[]? Cases, GrammarGender? Gender, GrammarNumber? Number) AggregateNominalFeatures(
+        IReadOnlyList<MorphologicalEntry> entries,
+        PartOfSpeech? expectedNominal)
+    {
+        var distinctCases = new List<GrammarCase>(4);
+        GrammarGender? commonGender = null;
+        bool genderAmbiguous = false;
+        GrammarNumber? commonNumber = null;
+        bool numberAmbiguous = false;
+        bool anyPlural = false;
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Tag is not UkMorphologyTag tag)
+                continue;
+
+            if (expectedNominal.HasValue && tag.PartOfSpeech != expectedNominal.Value)
+                continue;
+
+            if (tag.Case != GrammarCase.None && !distinctCases.Contains(tag.Case))
+                distinctCases.Add(tag.Case);
+
+            if (tag.Number == GrammarNumber.Plural)
+                anyPlural = true;
+
+            if (tag.Number != GrammarNumber.None)
+            {
+                if (!commonNumber.HasValue)
+                    commonNumber = tag.Number;
+                else if (commonNumber.Value != tag.Number)
+                    numberAmbiguous = true;
+            }
+
+            if (tag.Gender != GrammarGender.None)
+            {
+                if (!commonGender.HasValue)
+                    commonGender = tag.Gender;
+                else if (commonGender.Value != tag.Gender)
+                    genderAmbiguous = true;
+            }
+        }
+
+        GrammarCase[]? cases = distinctCases.Count > 0 ? [.. distinctCases] : null;
+        GrammarNumber? number = !numberAmbiguous ? commonNumber : null;
+        GrammarGender? gender = !anyPlural && !genderAmbiguous ? commonGender : null;
+        return (cases, gender, number);
+    }
+
+    private static bool AllCandidatesMatchPos(IReadOnlyList<MorphologicalEntry> entries, PartOfSpeech pos)
+    {
+        if (entries.Count == 0)
+            return false;
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Tag is not UkMorphologyTag tag || tag.PartOfSpeech != pos)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool AllCandidatesAreNominal(IReadOnlyList<MorphologicalEntry> entries)
+    {
+        if (entries.Count == 0)
+            return false;
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Tag is not UkMorphologyTag tag ||
+                tag.PartOfSpeech is not (PartOfSpeech.Noun or PartOfSpeech.Pronoun))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static int ComputeTailDifference(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    {
+        int common = 0;
+        int minLen = Math.Min(a.Length, b.Length);
+        while (common < minLen && a[common] == b[common])
+            common++;
+
+        return Math.Max(a.Length - common, b.Length - common);
     }
 
     private static bool MatchesExpectation(UkMorphologyTag tag, UkrainianAgreementContext context)

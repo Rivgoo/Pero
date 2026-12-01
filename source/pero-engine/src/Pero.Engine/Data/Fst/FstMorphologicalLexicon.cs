@@ -364,7 +364,8 @@ public static class FstMorphologicalLexicon
 }
 
 /// <summary>
-/// Read-only FST-backed morphological lexicon exposing zero-allocation lookups, morphological analysis, and paradigm generation.
+/// Read-only FST-backed morphological lexicon exposing zero-allocation lookups, morphological analysis,
+/// paradigm generation, and lazy iterative surface-form enumeration.
 /// </summary>
 public sealed class FstMorphologicalLexicon<TTag> : IMorphologicalLexicon<TTag>
     where TTag : MorphologicalTag
@@ -474,6 +475,58 @@ public sealed class FstMorphologicalLexicon<TTag> : IMorphologicalLexicon<TTag>
         return forms;
     }
 
+    /// <summary>
+    /// Lazily enumerates every surface word form and quantized corpus frequency stored in the forward FST
+    /// using an iterative traversal without exposing raw automaton buffers.
+    /// </summary>
+    public IEnumerable<(string Word, byte Frequency)> EnumerateSurfaceForms(CancellationToken cancellationToken = default)
+    {
+        if (_reader.IsForwardEmpty)
+            yield break;
+
+        if (!_reader.TryReadForwardNodeForFuzzy(0, out bool rootFinal, out int rootPayload, out int rootArcs, out byte rootArcCount))
+            yield break;
+
+        if (rootFinal && _reader.TryReadForwardPayload(rootPayload, out byte rootFreq, out _, out _))
+            yield return (string.Empty, rootFreq);
+
+        var stack = new Stack<TraversalFrame>(64);
+        char[] pathBuffer = new char[128];
+        stack.Push(new TraversalFrame(rootArcs, rootArcCount, 0));
+        int visited = 0;
+
+        while (stack.Count > 0)
+        {
+            if ((++visited & 0xFFF) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+
+            TraversalFrame frame = stack.Pop();
+            if (frame.NextArcIndex >= frame.ArcCount)
+                continue;
+
+            int depth = stack.Count;
+            _reader.ReadForwardArc(frame.ArcsOffset, frame.NextArcIndex, out char transitionChar, out int nextOffset);
+            stack.Push(new TraversalFrame(frame.ArcsOffset, frame.ArcCount, frame.NextArcIndex + 1));
+
+            if (nextOffset < 0)
+                continue;
+
+            if (depth >= pathBuffer.Length)
+                Array.Resize(ref pathBuffer, pathBuffer.Length * 2);
+
+            pathBuffer[depth] = transitionChar;
+
+            if (!_reader.TryReadForwardNodeForFuzzy(nextOffset, out bool isFinal, out int payloadOffset, out int childArcs, out byte childArcCount))
+                continue;
+
+            if (isFinal && _reader.TryReadForwardPayload(payloadOffset, out byte freq, out _, out _))
+                yield return (new string(pathBuffer, 0, depth + 1), freq);
+
+            if (childArcCount > 0)
+                stack.Push(new TraversalFrame(childArcs, childArcCount, 0));
+        }
+    }
+
     internal TTag GetTagForForwardRule(ushort ruleId) => _tagsets[_rules[ruleId].TagId];
 
     private string ApplyRule(string source, FlatMorphologyRule rule)
@@ -492,4 +545,6 @@ public sealed class FstMorphologicalLexicon<TTag> : IMorphologicalLexicon<TTag>
             suffixSpan.CopyTo(span.Slice(st.PrefixLen));
         });
     }
+
+    private readonly record struct TraversalFrame(int ArcsOffset, byte ArcCount, int NextArcIndex);
 }

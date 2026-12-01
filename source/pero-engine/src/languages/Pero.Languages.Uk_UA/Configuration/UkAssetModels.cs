@@ -3,8 +3,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Pero.Core.Common.Errors;
 using Pero.Core.Common.Results;
+using Pero.Engine.Spelling.Kinematics;
 using Pero.Engine.Spelling.Penalty;
 using Pero.Engine.Spelling.Ranking;
+using Pero.Engine.Spelling.RealWord;
 using Pero.Languages.Uk_UA.Models.Morphology;
 
 namespace Pero.Languages.Uk_UA.Configuration;
@@ -36,9 +38,30 @@ internal sealed class ArtifactsAssetDto
     public int MinContextualLayoutLength { get; set; } = 3;
     public Dictionary<string, string> HomoglyphMap { get; set; } = [];
     public Dictionary<string, string> LayoutMap { get; set; } = [];
+    public List<string> TwoLetterLayoutTargets { get; set; } = [];
+    public Dictionary<string, List<string>> RuToUkMap { get; set; } = [];
+    public List<string> RuSentenceGuardWords { get; set; } = [];
+    public Dictionary<string, string> JcukenPunctToCharMap { get; set; } = [];
+    public Dictionary<string, List<string>> MobileTopRowDigitMap { get; set; } = [];
+    public Dictionary<string, string> ShiftDigitToPunctMap { get; set; } = [];
+    public Dictionary<string, string> ShiftPunctToDigitMap { get; set; } = [];
+    public Dictionary<string, string> HtmlEntityMap { get; set; } = [];
     public Dictionary<string, OcrDigitReplacementDto> OcrDigitMap { get; set; } = [];
     public List<string> AmbiguousOneReplacements { get; set; } = [];
     public List<string> LatinExclusionWords { get; set; } = [];
+}
+
+internal sealed class RealWordRulesAssetDto
+{
+    public float EnergyMarginThreshold { get; set; } = 1.85f;
+    public float RareWordEnergyMarginThreshold { get; set; } = 1.45f;
+    public float MaxBiomechanicalDistance { get; set; } = 0.45f;
+    public byte MinTrigramScore { get; set; } = 60;
+    public byte MinLeftBigramScore { get; set; } = 80;
+    public byte MinRightBigramScore { get; set; } = 60;
+    public int MinSentenceWordCount { get; set; } = 3;
+    public Dictionary<string, string> UnconditionalSplitMerges { get; set; } = [];
+    public Dictionary<string, string> RussianAutocorrectOverrides { get; set; } = [];
 }
 
 internal sealed class NumbersUnitsAssetDto
@@ -91,12 +114,21 @@ internal sealed class KeyboardCoordDto
     public float Y { get; set; }
 }
 
+internal sealed class KeyboardBiomechanicsDto
+{
+    public string Hand { get; set; } = string.Empty;
+    public byte Finger { get; set; } = KeyboardKeyGeometry.UnassignedFinger;
+    public string? Mirror { get; set; }
+}
+
 internal sealed class PenaltyMatrixAssetDto
 {
     public List<string> Alphabet { get; set; } = [];
     public Dictionary<string, string> CharAliases { get; set; } = [];
     public List<string> Vowels { get; set; } = [];
     public List<List<string>> PhoneticPairs { get; set; } = [];
+    public List<List<string>> CrossOsDiacriticPairs { get; set; } = [];
+    public float CrossOsDiacriticPairCost { get; set; } = 0.14f;
     public Dictionary<string, float> InsertionCostOverrides { get; set; } = [];
     public Dictionary<string, float> DeletionCostOverrides { get; set; } = [];
     public float MaxKeyboardDistance { get; set; } = 10.5f;
@@ -110,12 +142,22 @@ internal sealed class PenaltyMatrixAssetDto
     public float StartPositionMultiplier { get; set; } = 1.20f;
     public float EndPositionMultiplier { get; set; } = 0.80f;
     public int EndPositionWindowLength { get; set; } = 2;
+    public float AnisotropicSigmaX { get; set; } = 1.0f;
+    public float AnisotropicSigmaY { get; set; } = 1.25f;
+    public float SameFingerMultiplier { get; set; } = 0.85f;
+    public float SameHandMultiplier { get; set; } = 0.95f;
+    public float CrossHandMultiplier { get; set; } = 1.10f;
+    public float MirrorHandSubstitutionCost { get; set; } = 0.45f;
+    public float NeighborRadius { get; set; } = 1.38f;
     public Dictionary<string, KeyboardCoordDto> KeyboardCoordinates { get; set; } = [];
+    public Dictionary<string, KeyboardBiomechanicsDto> KeyBiomechanics { get; set; } = [];
 }
 
 internal sealed class SpellingWeightsDto
 {
     public float AlphaEdit { get; set; } = 1.00f;
+    public float AlphaTrajectory { get; set; } = 0.25f;
+    public float AlphaLexicalFeature { get; set; } = 0.35f;
     public float AlphaUnigram { get; set; } = 0.65f;
     public float AlphaBigram { get; set; } = 0.85f;
     public float AlphaTrigram { get; set; } = 1.25f;
@@ -124,6 +166,7 @@ internal sealed class SpellingWeightsDto
     public float AlphaHeuristic { get; set; } = 0.55f;
     public float MaxUnigramBucket { get; set; } = 31.0f;
     public float MaxNgramByteScore { get; set; } = 255.0f;
+    public float AbstentionMaxEditCost { get; set; } = 1.85f;
 }
 
 internal sealed class SpellingScoringAssetDto
@@ -131,6 +174,12 @@ internal sealed class SpellingScoringAssetDto
     public SpellingWeightsDto Weights { get; set; } = new();
     public int MinCandidatesBeforeSymSpell { get; set; } = 3;
     public int MinSplitWordLength { get; set; } = 4;
+    public float DeepFuzzyTriggerEditCost { get; set; } = 0.65f;
+    public float CrossHandTranspositionCost { get; set; } = 0.28f;
+    public float SameHandTranspositionCost { get; set; } = 0.45f;
+    public float FatFingerDeletionCost { get; set; } = 0.25f;
+    public float CollinearGlideDeletionCost { get; set; } = 0.22f;
+    public float EdgeNoiseDeletionCost { get; set; } = 0.24f;
     public int FuzzyMaxResults { get; set; } = 5;
     public float FuzzyMaxInitialDistance { get; set; } = 2.0f;
     public int FuzzyMaxNodesVisited { get; set; } = 35_000;
@@ -149,11 +198,17 @@ internal sealed class SpellingScoringAssetDto
     public float SurzhykSuffixConfidence { get; set; } = 0.80f;
     public float VerbEndingEditCost { get; set; } = 0.35f;
     public float VerbEndingConfidence { get; set; } = 0.85f;
+    public float SoftSignAndGeminationEditCost { get; set; } = 0.25f;
+    public float SoftSignAndGeminationConfidence { get; set; } = 0.88f;
+    public float CrossOsDiacriticEditCost { get; set; } = 0.14f;
+    public float CrossOsDiacriticConfidence { get; set; } = 0.90f;
 
     public SpellingScoringWeights ToWeights() =>
         new()
         {
             AlphaEdit = Weights.AlphaEdit,
+            AlphaTrajectory = Weights.AlphaTrajectory,
+            AlphaLexicalFeature = Weights.AlphaLexicalFeature,
             AlphaUnigram = Weights.AlphaUnigram,
             AlphaBigram = Weights.AlphaBigram,
             AlphaTrigram = Weights.AlphaTrigram,
@@ -161,7 +216,8 @@ internal sealed class SpellingScoringAssetDto
             AlphaSession = Weights.AlphaSession,
             AlphaHeuristic = Weights.AlphaHeuristic,
             MaxUnigramBucket = Weights.MaxUnigramBucket,
-            MaxNgramByteScore = Weights.MaxNgramByteScore
+            MaxNgramByteScore = Weights.MaxNgramByteScore,
+            AbstentionMaxEditCost = Weights.AbstentionMaxEditCost
         };
 }
 
@@ -173,6 +229,7 @@ internal sealed class SpellingScoringAssetDto
 [JsonSerializable(typeof(SegmentationAssetDto))]
 [JsonSerializable(typeof(ReduplicationsAssetDto))]
 [JsonSerializable(typeof(ArtifactsAssetDto))]
+[JsonSerializable(typeof(RealWordRulesAssetDto))]
 [JsonSerializable(typeof(NumbersUnitsAssetDto))]
 [JsonSerializable(typeof(CapitalizationExceptionsAssetDto))]
 [JsonSerializable(typeof(MorphologyAgreementAssetDto))]
@@ -191,6 +248,14 @@ public sealed class ArtifactsProfile
         int minContextualLayoutLength,
         FrozenDictionary<char, char> homoglyphMap,
         FrozenDictionary<char, char> layoutMap,
+        FrozenSet<string> twoLetterLayoutTargets,
+        FrozenDictionary<char, string[]> ruToUkMap,
+        FrozenSet<string> ruSentenceGuardWords,
+        FrozenDictionary<char, char> jcukenPunctToCharMap,
+        FrozenDictionary<char, char[]> mobileTopRowDigitMap,
+        FrozenDictionary<char, char> shiftDigitToPunctMap,
+        FrozenDictionary<char, char> shiftPunctToDigitMap,
+        FrozenDictionary<string, string> htmlEntityMap,
         FrozenDictionary<char, OcrDigitReplacement> ocrDigitMap,
         IReadOnlyList<char> ambiguousOneReplacements,
         FrozenSet<string> latinExclusionWords)
@@ -199,6 +264,14 @@ public sealed class ArtifactsProfile
         MinContextualLayoutLength = minContextualLayoutLength;
         HomoglyphMap = homoglyphMap;
         LayoutMap = layoutMap;
+        TwoLetterLayoutTargets = twoLetterLayoutTargets;
+        RuToUkMap = ruToUkMap;
+        RuSentenceGuardWords = ruSentenceGuardWords;
+        JcukenPunctToCharMap = jcukenPunctToCharMap;
+        MobileTopRowDigitMap = mobileTopRowDigitMap;
+        ShiftDigitToPunctMap = shiftDigitToPunctMap;
+        ShiftPunctToDigitMap = shiftPunctToDigitMap;
+        HtmlEntityMap = htmlEntityMap;
         OcrDigitMap = ocrDigitMap;
         AmbiguousOneReplacements = ambiguousOneReplacements;
         LatinExclusionWords = latinExclusionWords;
@@ -208,6 +281,14 @@ public sealed class ArtifactsProfile
     public int MinContextualLayoutLength { get; }
     public FrozenDictionary<char, char> HomoglyphMap { get; }
     public FrozenDictionary<char, char> LayoutMap { get; }
+    public FrozenSet<string> TwoLetterLayoutTargets { get; }
+    public FrozenDictionary<char, string[]> RuToUkMap { get; }
+    public FrozenSet<string> RuSentenceGuardWords { get; }
+    public FrozenDictionary<char, char> JcukenPunctToCharMap { get; }
+    public FrozenDictionary<char, char[]> MobileTopRowDigitMap { get; }
+    public FrozenDictionary<char, char> ShiftDigitToPunctMap { get; }
+    public FrozenDictionary<char, char> ShiftPunctToDigitMap { get; }
+    public FrozenDictionary<string, string> HtmlEntityMap { get; }
     public FrozenDictionary<char, OcrDigitReplacement> OcrDigitMap { get; }
     public IReadOnlyList<char> AmbiguousOneReplacements { get; }
     public FrozenSet<string> LatinExclusionWords { get; }
@@ -217,26 +298,55 @@ public sealed class ArtifactsProfile
         if (dto.MinUnconditionalLayoutLength < 2 || dto.MinContextualLayoutLength < 2)
             return EngineErrors.InvalidAssetSchema("artifacts.json", "Layout length thresholds must be at least 2.");
 
-        var homoglyphs = new Dictionary<char, char>(dto.HomoglyphMap.Count);
-        foreach (var (key, val) in dto.HomoglyphMap)
-        {
-            if (key.Length != 1 || val.Length != 1)
-                return EngineErrors.InvalidAssetSchema("artifacts.json", $"Invalid homoglyph pair '{key}' -> '{val}'.");
+        Result<FrozenDictionary<char, char>> homoglyphs = ParseSingleCharMap(dto.HomoglyphMap, "homoglyph");
+        if (homoglyphs.IsFailure)
+            return homoglyphs.ToFailure<ArtifactsProfile>();
 
-            homoglyphs[key[0]] = val[0];
+        Result<FrozenDictionary<char, char>> layout = ParseSingleCharMap(dto.LayoutMap, "layout");
+        if (layout.IsFailure)
+            return layout.ToFailure<ArtifactsProfile>();
+
+        Result<FrozenDictionary<char, char>> jcukenPunct = ParseSingleCharMap(dto.JcukenPunctToCharMap, "JCUKEN punct");
+        if (jcukenPunct.IsFailure)
+            return jcukenPunct.ToFailure<ArtifactsProfile>();
+
+        Result<FrozenDictionary<char, char>> shiftDigitToPunct = ParseSingleCharMap(dto.ShiftDigitToPunctMap, "shift digit-to-punct");
+        if (shiftDigitToPunct.IsFailure)
+            return shiftDigitToPunct.ToFailure<ArtifactsProfile>();
+
+        Result<FrozenDictionary<char, char>> shiftPunctToDigit = ParseSingleCharMap(dto.ShiftPunctToDigitMap, "shift punct-to-digit");
+        if (shiftPunctToDigit.IsFailure)
+            return shiftPunctToDigit.ToFailure<ArtifactsProfile>();
+
+        var ruMap = new Dictionary<char, string[]>(dto.RuToUkMap.Count);
+        foreach ((string key, List<string> values) in dto.RuToUkMap)
+        {
+            if (key.Length != 1 || values.Count == 0)
+                return EngineErrors.InvalidAssetSchema("artifacts.json", $"Invalid RU-to-UK mapping for '{key}'.");
+
+            ruMap[key[0]] = [.. values];
         }
 
-        var layout = new Dictionary<char, char>(dto.LayoutMap.Count);
-        foreach (var (key, val) in dto.LayoutMap)
+        var mobileMap = new Dictionary<char, char[]>(dto.MobileTopRowDigitMap.Count);
+        foreach ((string key, List<string> values) in dto.MobileTopRowDigitMap)
         {
-            if (key.Length != 1 || val.Length != 1)
-                return EngineErrors.InvalidAssetSchema("artifacts.json", $"Invalid layout pair '{key}' -> '{val}'.");
+            if (key.Length != 1 || values.Count == 0)
+                return EngineErrors.InvalidAssetSchema("artifacts.json", $"Invalid mobile digit mapping for '{key}'.");
 
-            layout[key[0]] = val[0];
+            var chars = new char[values.Count];
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (values[i].Length != 1)
+                    return EngineErrors.InvalidAssetSchema("artifacts.json", $"Invalid mobile digit target '{values[i]}'.");
+
+                chars[i] = values[i][0];
+            }
+
+            mobileMap[key[0]] = chars;
         }
 
         var ocrDigits = new Dictionary<char, OcrDigitReplacement>(dto.OcrDigitMap.Count);
-        foreach (var (key, val) in dto.OcrDigitMap)
+        foreach ((string key, OcrDigitReplacementDto val) in dto.OcrDigitMap)
         {
             if (key.Length != 1 || val.Lower.Length != 1 || val.Upper.Length != 1)
                 return EngineErrors.InvalidAssetSchema("artifacts.json", $"Invalid OCR digit mapping for '{key}'.");
@@ -256,11 +366,98 @@ public sealed class ArtifactsProfile
         return Result<ArtifactsProfile>.Ok(new ArtifactsProfile(
             dto.MinUnconditionalLayoutLength,
             dto.MinContextualLayoutLength,
-            homoglyphs.ToFrozenDictionary(),
-            layout.ToFrozenDictionary(),
+            homoglyphs.Value,
+            layout.Value,
+            dto.TwoLetterLayoutTargets.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            ruMap.ToFrozenDictionary(),
+            dto.RuSentenceGuardWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            jcukenPunct.Value,
+            mobileMap.ToFrozenDictionary(),
+            shiftDigitToPunct.Value,
+            shiftPunctToDigit.Value,
+            dto.HtmlEntityMap.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
             ocrDigits.ToFrozenDictionary(),
             oneReplacements.ToArray(),
             dto.LatinExclusionWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase)));
+    }
+
+    private static Result<FrozenDictionary<char, char>> ParseSingleCharMap(Dictionary<string, string> raw, string kind)
+    {
+        var map = new Dictionary<char, char>(raw.Count);
+        foreach ((string key, string val) in raw)
+        {
+            if (key.Length != 1 || val.Length != 1)
+                return EngineErrors.InvalidAssetSchema("artifacts.json", $"Invalid {kind} pair '{key}' -> '{val}'.");
+
+            map[key[0]] = val[0];
+        }
+
+        return Result<FrozenDictionary<char, char>>.Ok(map.ToFrozenDictionary());
+    }
+}
+
+public sealed class RealWordRulesProfile
+{
+    private RealWordRulesProfile(
+        RealWordDetectionOptions detectionOptions,
+        FrozenDictionary<string, string> unconditionalSplitMerges,
+        FrozenDictionary<string, string> russianAutocorrectOverrides)
+    {
+        DetectionOptions = detectionOptions;
+        UnconditionalSplitMerges = unconditionalSplitMerges;
+        RussianAutocorrectOverrides = russianAutocorrectOverrides;
+    }
+
+    public static RealWordRulesProfile Empty { get; } = new(
+        new RealWordDetectionOptions(),
+        FrozenDictionary<string, string>.Empty,
+        FrozenDictionary<string, string>.Empty);
+
+    public RealWordDetectionOptions DetectionOptions { get; }
+    public FrozenDictionary<string, string> UnconditionalSplitMerges { get; }
+    public FrozenDictionary<string, string> RussianAutocorrectOverrides { get; }
+
+    internal static Result<RealWordRulesProfile> FromDto(RealWordRulesAssetDto dto)
+    {
+        if (!float.IsFinite(dto.EnergyMarginThreshold) || dto.EnergyMarginThreshold <= 0f ||
+            !float.IsFinite(dto.RareWordEnergyMarginThreshold) || dto.RareWordEnergyMarginThreshold <= 0f ||
+            !float.IsFinite(dto.MaxBiomechanicalDistance) || dto.MaxBiomechanicalDistance <= 0f ||
+            dto.MinSentenceWordCount < 1)
+        {
+            return EngineErrors.InvalidAssetSchema("real_word_rules.json", "Real-word thresholds must be finite and positive.");
+        }
+
+        var merges = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string key, string val) in dto.UnconditionalSplitMerges)
+        {
+            if (!string.IsNullOrWhiteSpace(key) &&
+                !string.IsNullOrWhiteSpace(val) &&
+                !string.Equals(key.Trim(), val.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                merges[key.Trim()] = val.Trim();
+            }
+        }
+
+        var ruOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string key, string val) in dto.RussianAutocorrectOverrides)
+        {
+            if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(val))
+                ruOverrides[key.Trim()] = val.Trim();
+        }
+
+        var options = new RealWordDetectionOptions(
+            dto.EnergyMarginThreshold,
+            dto.RareWordEnergyMarginThreshold,
+            dto.MaxBiomechanicalDistance,
+            dto.MinTrigramScore,
+            dto.MinLeftBigramScore,
+            dto.MinRightBigramScore,
+            dto.MinSentenceWordCount);
+
+        return Result<RealWordRulesProfile>.Ok(new RealWordRulesProfile(
+            options,
+            merges.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
+            ruOverrides.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase)));
     }
 }
 
@@ -292,7 +489,7 @@ public sealed class NumbersUnitsProfile
     internal static Result<NumbersUnitsProfile> FromDto(NumbersUnitsAssetDto dto)
     {
         var romanMap = new Dictionary<char, char>(dto.CyrillicToLatinRoman.Count);
-        foreach (var (key, val) in dto.CyrillicToLatinRoman)
+        foreach ((string key, string val) in dto.CyrillicToLatinRoman)
         {
             if (key.Length != 1 || val.Length != 1)
                 return EngineErrors.InvalidAssetSchema("numbers_units.json", $"Invalid Roman map '{key}' -> '{val}'.");
@@ -418,7 +615,7 @@ internal static class PenaltyMatrixAssetMapper
         }
 
         var aliases = new Dictionary<char, char>(dto.CharAliases.Count);
-        foreach (var (alias, target) in dto.CharAliases)
+        foreach ((string alias, string target) in dto.CharAliases)
         {
             if (alias.Length != 1 || target.Length != 1)
                 return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid alias '{alias}' -> '{target}'.");
@@ -435,17 +632,16 @@ internal static class PenaltyMatrixAssetMapper
             vowels.Add(v[0]);
         }
 
-        var phoneticPairs = new List<(char First, char Second)>(dto.PhoneticPairs.Count);
-        foreach (List<string> pair in dto.PhoneticPairs)
-        {
-            if (pair.Count != 2 || pair[0].Length != 1 || pair[1].Length != 1)
-                return EngineErrors.InvalidAssetSchema("penalty_matrix.json", "Phonetic pairs must contain two single-char strings.");
+        Result<List<(char First, char Second)>> phoneticPairsResult = ParseCharPairs(dto.PhoneticPairs, "Phonetic pairs");
+        if (phoneticPairsResult.IsFailure)
+            return phoneticPairsResult.ToFailure<PenaltyMatrixDefinition>();
 
-            phoneticPairs.Add((pair[0][0], pair[1][0]));
-        }
+        Result<List<(char First, char Second)>> crossOsPairsResult = ParseCharPairs(dto.CrossOsDiacriticPairs, "Cross-OS diacritic pairs");
+        if (crossOsPairsResult.IsFailure)
+            return crossOsPairsResult.ToFailure<PenaltyMatrixDefinition>();
 
         var insertionOverrides = new Dictionary<char, float>(dto.InsertionCostOverrides.Count);
-        foreach (var (ch, cost) in dto.InsertionCostOverrides)
+        foreach ((string ch, float cost) in dto.InsertionCostOverrides)
         {
             if (ch.Length != 1)
                 return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid insertion key '{ch}'.");
@@ -454,7 +650,7 @@ internal static class PenaltyMatrixAssetMapper
         }
 
         var deletionOverrides = new Dictionary<char, float>(dto.DeletionCostOverrides.Count);
-        foreach (var (ch, cost) in dto.DeletionCostOverrides)
+        foreach ((string ch, float cost) in dto.DeletionCostOverrides)
         {
             if (ch.Length != 1)
                 return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid deletion key '{ch}'.");
@@ -463,7 +659,7 @@ internal static class PenaltyMatrixAssetMapper
         }
 
         var coordinates = new Dictionary<char, (float X, float Y)>(dto.KeyboardCoordinates.Count);
-        foreach (var (ch, coord) in dto.KeyboardCoordinates)
+        foreach ((string ch, KeyboardCoordDto coord) in dto.KeyboardCoordinates)
         {
             if (ch.Length != 1)
                 return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid coordinate key '{ch}'.");
@@ -471,15 +667,54 @@ internal static class PenaltyMatrixAssetMapper
             coordinates[ch[0]] = (coord.X, coord.Y);
         }
 
+        Dictionary<char, KeyboardKeyGeometry>? geometries = null;
+        if (dto.KeyBiomechanics.Count > 0)
+        {
+            geometries = new Dictionary<char, KeyboardKeyGeometry>(dto.KeyBiomechanics.Count);
+            foreach ((string ch, KeyboardBiomechanicsDto bio) in dto.KeyBiomechanics)
+            {
+                if (ch.Length != 1)
+                    return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid biomechanics key '{ch}'.");
+
+                if (!coordinates.TryGetValue(ch[0], out (float X, float Y) coord))
+                    return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Biomechanics key '{ch}' has no keyboard coordinate.");
+
+                bool isRightHand;
+                if (string.Equals(bio.Hand, "R", StringComparison.OrdinalIgnoreCase))
+                    isRightHand = true;
+                else if (string.Equals(bio.Hand, "L", StringComparison.OrdinalIgnoreCase))
+                    isRightHand = false;
+                else
+                    return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid hand '{bio.Hand}' for key '{ch}'.");
+
+                if (bio.Finger > 7 && bio.Finger != KeyboardKeyGeometry.UnassignedFinger)
+                    return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid finger ID {bio.Finger} for key '{ch}'.");
+
+                char mirrorChar = '\0';
+                if (!string.IsNullOrEmpty(bio.Mirror))
+                {
+                    if (bio.Mirror.Length != 1)
+                        return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"Invalid mirror key '{bio.Mirror}' for key '{ch}'.");
+
+                    mirrorChar = bio.Mirror[0];
+                }
+
+                geometries[ch[0]] = new KeyboardKeyGeometry(coord.X, coord.Y, isRightHand, bio.Finger, mirrorChar);
+            }
+        }
+
         return Result<PenaltyMatrixDefinition>.Ok(new PenaltyMatrixDefinition
         {
             Alphabet = alphabet,
             CharAliases = aliases,
             Vowels = vowels,
-            PhoneticPairs = phoneticPairs,
+            PhoneticPairs = phoneticPairsResult.Value,
+            CrossOsDiacriticPairs = crossOsPairsResult.Value,
+            CrossOsDiacriticPairCost = dto.CrossOsDiacriticPairCost,
             InsertionCostOverrides = insertionOverrides,
             DeletionCostOverrides = deletionOverrides,
             KeyboardCoordinates = coordinates,
+            KeyGeometries = geometries,
             MaxKeyboardDistance = dto.MaxKeyboardDistance,
             PhoneticPairCost = dto.PhoneticPairCost,
             MinKeyboardSubstitutionCost = dto.MinKeyboardSubstitutionCost,
@@ -490,7 +725,28 @@ internal static class PenaltyMatrixAssetMapper
             DefaultDeletionCost = dto.DefaultDeletionCost,
             StartPositionMultiplier = dto.StartPositionMultiplier,
             EndPositionMultiplier = dto.EndPositionMultiplier,
-            EndPositionWindowLength = dto.EndPositionWindowLength
+            EndPositionWindowLength = dto.EndPositionWindowLength,
+            AnisotropicSigmaX = dto.AnisotropicSigmaX,
+            AnisotropicSigmaY = dto.AnisotropicSigmaY,
+            SameFingerMultiplier = dto.SameFingerMultiplier,
+            SameHandMultiplier = dto.SameHandMultiplier,
+            CrossHandMultiplier = dto.CrossHandMultiplier,
+            MirrorHandSubstitutionCost = dto.MirrorHandSubstitutionCost,
+            NeighborRadius = dto.NeighborRadius
         });
+    }
+
+    private static Result<List<(char First, char Second)>> ParseCharPairs(List<List<string>> rawPairs, string label)
+    {
+        var result = new List<(char First, char Second)>(rawPairs.Count);
+        foreach (List<string> pair in rawPairs)
+        {
+            if (pair.Count != 2 || pair[0].Length != 1 || pair[1].Length != 1)
+                return EngineErrors.InvalidAssetSchema("penalty_matrix.json", $"{label} must contain two single-char strings.");
+
+            result.Add((pair[0][0], pair[1][0]));
+        }
+
+        return Result<List<(char First, char Second)>>.Ok(result);
     }
 }

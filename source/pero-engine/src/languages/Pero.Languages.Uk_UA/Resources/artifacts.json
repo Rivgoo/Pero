@@ -14,6 +14,63 @@
     "A": "Ф", "S": "І", "D": "В", "F": "А", "G": "П", "H": "Р", "J": "О", "K": "Л", "L": "Д", ":": "Ж", "\"": "Є",
     "Z": "Я", "X": "Ч", "C": "С", "V": "М", "B": "И", "N": "Т", "M": "Ь", "<": "Б", ">": "Ю"
   },
+  "twoLetterLayoutTargets": [
+    "не", "на", "до", "за", "по", "ще", "це", "ти", "ми", "ви", "як", "де", "та", "то", "бо", "чи", "ні"
+  ],
+  "ruToUkMap": {
+    "ы": [ "и", "і", "ї" ],
+    "э": [ "є", "е" ],
+    "ъ": [ "ї", "'" ],
+    "ё": [ "ьо", "йо", "є", "е" ]
+  },
+  "ruSentenceGuardWords": [
+    "что", "это", "как", "нет", "привет", "спасибо", "хорошо", "очень", "только",
+    "здесь", "когда", "чтобы", "потому", "сейчас", "конечно", "пожалуйста", "тебя", "меня", "твои", "дела", "сегодня", "вечером"
+  ],
+  "jcukenPunctToCharMap": {
+    ",": "б",
+    ".": "ю",
+    ";": "ж",
+    "'": "є",
+    "[": "х",
+    "]": "ї"
+  },
+  "mobileTopRowDigitMap": {
+    "1": [ "й", "ц" ],
+    "2": [ "ц", "й", "у" ],
+    "3": [ "у", "к", "ц" ],
+    "4": [ "к", "р", "е", "у" ],
+    "5": [ "е", "к", "н" ],
+    "6": [ "н", "г", "е" ],
+    "7": [ "г", "ш", "н" ],
+    "8": [ "ш", "щ", "г" ],
+    "9": [ "щ", "з", "ш" ],
+    "0": [ "з", "х", "щ" ]
+  },
+  "shiftDigitToPunctMap": {
+    "1": "!",
+    "4": ";",
+    "6": ":",
+    "7": "?"
+  },
+  "shiftPunctToDigitMap": {
+    "!": "1",
+    "№": "3",
+    ";": "4",
+    ":": "6",
+    "?": "7"
+  },
+  "htmlEntityMap": {
+    "&nbsp;": " ",
+    "&quot;": "\"",
+    "&mdash;": "—",
+    "&ndash;": "–",
+    "&laquo;": "«",
+    "&raquo;": "»",
+    "&apos;": "'",
+    "&#39;": "'",
+    "&amp;": "&"
+  },
   "ocrDigitMap": {
     "0": { "lower": "о", "upper": "О" },
     "3": { "lower": "з", "upper": "З" },
@@ -25,7 +82,7 @@
   "latinExclusionWords": [
     "a", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it",
     "me", "my", "no", "of", "on", "or", "ru", "so", "to", "uk", "up", "us", "vs",
-    "we", "ua", "eu", "id", "io", "ui", "ux", "db", "os", "ci", "cd", "pr", "mr",
+    "we", "ua", "eu", "id", "io", "ui", "ux", "db", "os", "ci", "cd", "pr", "mr", "ok",
     "all", "and", "any", "api", "app", "are", "bad", "big", "bin", "bit", "bug",
     "but", "can", "cat", "cpu", "css", "day", "dev", "did", "dir", "dns", "doc",
     "dom", "dto", "end", "env", "for", "get", "git", "gpu", "had", "has", "her",
@@ -44,6 +101,8 @@
     "sort", "span", "stop", "such", "sure", "sync", "take", "task", "team", "test",
     "text", "than", "that", "them", "then", "they", "this", "time", "tree", "true",
     "type", "unit", "user", "void", "wait", "want", "what", "when", "will", "with",
-    "word", "work", "yaml", "year", "your", "zero", "zoom"
+    "word", "work", "yaml", "year", "your", "zero", "zoom", "hello", "world", "please",
+    "select", "update", "delete", "insert", "create", "table", "where", "item", "menu",
+    "title", "draft", "summary", "settings", "option", "proper", "cleanly", "unused", "rows"
   ]
 }

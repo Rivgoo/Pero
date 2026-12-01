@@ -282,7 +282,9 @@ internal static class HostMapper
                     ct.TrigramContext,
                     ct.MorphologicalAgreement,
                     ct.SessionBonus,
-                    ct.HeuristicConfidence);
+                    ct.HeuristicConfidence,
+                    ct.TrajectoryPenalty,
+                    ct.LexicalFeaturePenalty);
             }
 
             traces[t] = new HostSpellCheckTraceDto(
@@ -493,7 +495,7 @@ internal static class HostMapper
         if (traits == TokenTraits.None)
             return [];
 
-        var list = new List<string>(4);
+        var list = new List<string>(6);
         if ((traits & TokenTraits.AdjacentToPrevious) != 0)
             list.Add(nameof(TokenTraits.AdjacentToPrevious));
         if ((traits & TokenTraits.AdjacentToNext) != 0)
@@ -518,6 +520,10 @@ internal static class HostMapper
             list.Add(nameof(TokenTraits.ContainsApostrophe));
         if ((traits & TokenTraits.ContainsHyphen) != 0)
             list.Add(nameof(TokenTraits.ContainsHyphen));
+        if ((traits & TokenTraits.ContainsStressMark) != 0)
+            list.Add(nameof(TokenTraits.ContainsStressMark));
+        if ((traits & TokenTraits.ContainsRussianOnlyCyrillic) != 0)
+            list.Add(nameof(TokenTraits.ContainsRussianOnlyCyrillic));
 
         return list;
     }
