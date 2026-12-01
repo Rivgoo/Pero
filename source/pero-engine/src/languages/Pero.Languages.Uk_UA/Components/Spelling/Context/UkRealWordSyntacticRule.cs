@@ -27,7 +27,6 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             "без", "для", "біля", "після", "проти", "серед", "навколо", "щодо"
         }.ToFrozenSet(StringComparer.Ordinal);
 
-    // VESUM tags personal/reflexive/interrogative pronouns as noun:...:&pron; never treat them as modified noun heads in RW-06!
     private static readonly FrozenSet<string> _ukrainianPronounForms =
         new HashSet<string>(StringComparer.Ordinal)
         {
@@ -69,9 +68,9 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
 
         string word = UkrainianWordNormalizer.NormalizeForLexicon(input.TargetToken.NormalizedText);
 
-        // RW-07: Russian mobile autocorrect override inside Ukrainian-dominant sentence (TYP-K09)
+        // RW-07: Russian mobile autocorrect override strictly inside known Ukrainian-dominant prose (TYP-K09)
         if (_rulesProfile.RussianAutocorrectOverrides.TryGetValue(word, out string? ukReplacement) &&
-            IsUkrainianDominantSentence(input.Sentence, input.TargetToken))
+            IsUkrainianDominantSentence(in input))
         {
             EmitCandidate(ukReplacement, 0.20f, 0.95f, "RealWord.RuOverride", input.Lexicon, destination);
             return;
@@ -110,13 +109,23 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             return;
         }
 
-        // RW-04: Strictly finite Verb + "мине" -> "мене" (TYP-I19)
+        // RW-04: Finite Verb (incl. "-ть" verbs with secondary inf tags like "бачить") + "мине" -> "мене" (TYP-I19)
         if (string.Equals(word, "мине", StringComparison.Ordinal) &&
             input.PreviousSignificant is { Kind: TokenKind.Word } prevForMyne &&
-            IsStrictlyFiniteVerb(input.MorphologyLayer.GetCandidates(prevForMyne.DocumentIndex)))
+            IsVerbWithFiniteForm(input.MorphologyLayer.GetCandidates(prevForMyne.DocumentIndex)))
         {
-            EmitCandidate("мене", 0.20f, 0.94f, "RealWord.MyneToMene", input.Lexicon, destination);
-            return;
+            ulong prevHash = MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(prevForMyne.NormalizedText));
+            ulong myneHash = MurmurHash3.Hash(word);
+            byte badPairBi = input.NgramModel.IsEmpty ? (byte)0 : input.NgramModel.GetBigramScore(prevHash, myneHash);
+            string nextWord = input.NextSignificant is { Kind: TokenKind.Word } nxt
+                ? UkrainianWordNormalizer.NormalizeForLexicon(nxt.NormalizedText)
+                : string.Empty;
+
+            if (badPairBi == 0 && (input.NgramModel.IsEmpty || HasNgramSupport(in input, "мене", nextWord)))
+            {
+                EmitCandidate("мене", 0.20f, 0.94f, "RealWord.MyneToMene", input.Lexicon, destination);
+                return;
+            }
         }
 
         // RW-05: Strict Genitive Preposition + non-Genitive Noun -> 1-edit Genitive paradigm form (TYP-I02, K08)
@@ -191,11 +200,9 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             return;
         }
 
-        // Never flag relative/demonstrative pronominal adjectives ("який", "які", "котрий", "цей") in clause heads
         if (_relativePronominalAdjLemmas.Contains(adjEntries[0].Lemma))
             return;
 
-        // Abort if ANY pair agrees
         for (int a = 0; a < adjEntries.Count; a++)
         {
             if (adjEntries[a].Tag is not UkMorphologyTag adjTag)
@@ -252,29 +259,37 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             EmitCandidate(bestForm, 0.30f, 0.90f, "RealWord.AdjNounAgree", input.Lexicon, destination);
     }
 
-    private bool IsUkrainianDominantSentence(Sentence sentence, Token excludedToken)
+    private bool IsUkrainianDominantSentence(in RealWordRuleInput<UkMorphologyTag> input)
     {
         int ruCount = 0;
-        int ukCount = 0;
+        int knownUkCount = 0;
+        int oovCount = 0;
 
-        for (int i = 0; i < sentence.Tokens.Count; i++)
+        IReadOnlyList<Token> tokens = input.Sentence.Tokens;
+        for (int i = 0; i < tokens.Count; i++)
         {
-            Token tok = sentence.Tokens[i];
-            if (tok.Kind != TokenKind.Word || tok.DocumentIndex == excludedToken.DocumentIndex)
+            Token tok = tokens[i];
+            if (tok.Kind != TokenKind.Word || tok.DocumentIndex == input.TargetToken.DocumentIndex)
                 continue;
 
             if (tok.HasTrait(TokenTraits.ContainsRussianOnlyCyrillic) ||
-                _artifactsProfile.RuSentenceGuardWords.Contains(tok.NormalizedText))
+                _artifactsProfile.RuSentenceGuardWords.Contains(tok.NormalizedText) ||
+                _rulesProfile.RussianAutocorrectOverrides.ContainsKey(tok.NormalizedText))
             {
                 ruCount++;
+                continue;
             }
-            else if (tok.HasTrait(TokenTraits.ContainsCyrillic))
-            {
-                ukCount++;
-            }
+
+            if (!tok.HasTrait(TokenTraits.ContainsCyrillic))
+                continue;
+
+            if (input.MorphologyLayer.IsKnownWord(tok.DocumentIndex))
+                knownUkCount++;
+            else
+                oovCount++;
         }
 
-        return ukCount >= 1 && ruCount == 0;
+        return ruCount == 0 && knownUkCount >= 2 && knownUkCount > oovCount;
     }
 
     private static bool HasNgramSupport(in RealWordRuleInput<UkMorphologyTag> input, string proposedWord, string nextWord)
@@ -283,15 +298,19 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             return true;
 
         ulong proposedHash = MurmurHash3.Hash(proposedWord);
-        ulong nextHash = MurmurHash3.Hash(nextWord);
-        if (input.NgramModel.GetBigramScore(proposedHash, nextHash) > 0)
+        ulong nextHash = string.IsNullOrEmpty(nextWord) ? 0UL : MurmurHash3.Hash(nextWord);
+
+        if (nextHash != 0UL && input.NgramModel.GetBigramScore(proposedHash, nextHash) > 0)
             return true;
 
         if (input.PreviousSignificant is { Kind: TokenKind.Word } prev)
         {
-            ulong prevHash = MurmurHash3.Hash(prev.NormalizedText);
-            return input.NgramModel.GetTrigramScore(prevHash, proposedHash, nextHash) > 0 ||
-                   input.NgramModel.GetBigramScore(prevHash, proposedHash) > 0;
+            ulong prevHash = MurmurHash3.Hash(UkrainianWordNormalizer.NormalizeForLexicon(prev.NormalizedText));
+            if (nextHash != 0UL && input.NgramModel.GetTrigramScore(prevHash, proposedHash, nextHash) > 0)
+                return true;
+
+            if (input.NgramModel.GetBigramScore(prevHash, proposedHash) > 0)
+                return true;
         }
 
         return false;
@@ -331,6 +350,32 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
         return entries.Count > 0;
     }
 
+    private static bool IsVerbWithFiniteForm(IReadOnlyList<MorphologicalEntry> entries)
+    {
+        if (entries.Count == 0)
+            return false;
+
+        bool hasFiniteVerb = false;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Tag is not UkMorphologyTag tag)
+                return false;
+
+            if (tag.PartOfSpeech == PartOfSpeech.Verb)
+            {
+                if (tag.Tense != GrammarTense.None)
+                    hasFiniteVerb = true;
+
+                continue;
+            }
+
+            if (tag.PartOfSpeech is PartOfSpeech.Adverb or PartOfSpeech.Conjunction or PartOfSpeech.Particle or PartOfSpeech.Preposition)
+                return false;
+        }
+
+        return hasFiniteVerb;
+    }
+
     private static bool IsStrictlyFiniteVerb(IReadOnlyList<MorphologicalEntry> entries)
     {
         if (entries.Count == 0)
@@ -343,7 +388,6 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             if (entries[i].Tag is not UkMorphologyTag tag)
                 return false;
 
-            // Ignore secondary colloquial/dialectal truncated infinitives (e.g., "бачить" verb:imperf:inf:coll)
             bool isSecondaryVariant = (tag.Features & NonStandardSecondaryVerbFeatures) != 0;
 
             if (tag.PartOfSpeech != PartOfSpeech.Verb)

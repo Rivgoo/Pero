@@ -16,6 +16,7 @@ public sealed class VirtualSymSpellEngine<TTag> where TTag : MorphologicalTag
     private const int MaxFatFingerPositions = 12;
     private const float FatFingerPairCost = 0.55f;
     private const float FatFingerPairConfidence = 0.80f;
+    private const float RepeatedCharInsertionCost = 0.22f;
 
     private readonly IMorphologicalLexicon<TTag> _lexicon;
     private readonly SafePenaltyMatrix _penaltyMatrix;
@@ -327,7 +328,14 @@ public sealed class VirtualSymSpellEngine<TTag> where TTag : MorphologicalTag
                 char insertedChar = alphabet[a];
                 window[i] = insertedChar;
 
-                float totalCost = _penaltyMatrix.GetInsertionCost(insertedChar) * multiplier;
+                bool duplicatesAdjacent = (i > 0 && insertedChar == wordSpan[i - 1]) ||
+                                          (i < wordSpan.Length && insertedChar == wordSpan[i]);
+
+                float baseInsCost = duplicatesAdjacent
+                    ? Math.Min(RepeatedCharInsertionCost, _penaltyMatrix.GetInsertionCost(insertedChar))
+                    : _penaltyMatrix.GetInsertionCost(insertedChar);
+
+                float totalCost = baseInsCost * multiplier;
                 TryRecordCandidate(window, totalCost, bestByWord);
             }
         }

@@ -135,6 +135,7 @@ internal sealed class PenaltyMatrixAssetDto
     public float PhoneticPairCost { get; set; } = 0.20f;
     public float MinKeyboardSubstitutionCost { get; set; } = 0.15f;
     public float KeyboardDistanceWeight { get; set; } = 0.85f;
+    public float NonNeighborSubstitutionPenalty { get; set; } = 0f;
     public float DefaultUnknownCharSubstitutionCost { get; set; } = 1.00f;
     public float VowelInsertionCost { get; set; } = 0.70f;
     public float ConsonantInsertionCost { get; set; } = 0.95f;
@@ -719,6 +720,7 @@ internal static class PenaltyMatrixAssetMapper
             PhoneticPairCost = dto.PhoneticPairCost,
             MinKeyboardSubstitutionCost = dto.MinKeyboardSubstitutionCost,
             KeyboardDistanceWeight = dto.KeyboardDistanceWeight,
+            NonNeighborSubstitutionPenalty = dto.NonNeighborSubstitutionPenalty,
             DefaultUnknownCharSubstitutionCost = dto.DefaultUnknownCharSubstitutionCost,
             VowelInsertionCost = dto.VowelInsertionCost,
             ConsonantInsertionCost = dto.ConsonantInsertionCost,

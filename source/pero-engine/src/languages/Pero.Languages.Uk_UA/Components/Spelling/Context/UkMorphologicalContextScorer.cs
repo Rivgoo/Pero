@@ -5,6 +5,7 @@ using Pero.Core.Morphology;
 using Pero.Engine.Spelling.Candidates;
 using Pero.Engine.Spelling.Ranking;
 using Pero.Engine.Structure;
+using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Configuration;
 using Pero.Languages.Uk_UA.Models.Morphology;
 
@@ -27,6 +28,24 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
             "мушу", "мусиш", "мусить", "мусимо", "мусите", "мусять",
             "маю", "маєш", "має", "маємо", "маєте", "мають",
             "буду", "будеш", "буде", "будемо", "будете", "будуть"
+        }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    // VESUM tags personal/reflexive/interrogative pronouns as noun:...:&pron;
+    // exclude them from noun->adjective expectation so "якщо ви" never boosts "які ви".
+    private static readonly FrozenSet<string> _ukrainianPronouns =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "я", "мене", "мені", "мною",
+            "ти", "тебе", "тобі", "тобою",
+            "він", "його", "йому", "ним", "нього", "ньому", "нім",
+            "вона", "її", "їй", "нею", "неї", "ній",
+            "воно",
+            "ми", "нас", "нам", "нами",
+            "ви", "вас", "вам", "вами",
+            "вони", "їх", "їм", "ними", "них",
+            "себе", "собі", "собою",
+            "хто", "кого", "кому", "ким", "що", "чого", "чому", "чим",
+            "ніхто", "ніщо", "нікого", "нічого", "дехто", "дещо", "хтось", "щось"
         }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private readonly MorphologyAgreementProfile _profile;
@@ -71,21 +90,38 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
                         expectedNumber: numExp.Number);
                 }
 
-                if (prevTag.PartOfSpeech == PartOfSpeech.Adjective && AllCandidatesMatchPos(prevCandidates, PartOfSpeech.Adjective))
+                if (prevTag.PartOfSpeech == PartOfSpeech.Adjective)
                 {
-                    (GrammarCase[]? cases, GrammarGender? gender, GrammarNumber? number) =
-                        AggregateNominalFeatures(prevCandidates, PartOfSpeech.Adjective);
+                    if (AllCandidatesMatchPos(prevCandidates, PartOfSpeech.Adjective))
+                    {
+                        (GrammarCase[]? cases, GrammarGender? gender, GrammarNumber? number) =
+                            AggregateNominalFeatures(prevCandidates, PartOfSpeech.Adjective);
 
-                    return new UkrainianAgreementContext(
-                        expectedPos: PartOfSpeech.Noun,
-                        expectedCases: cases,
-                        expectedGender: gender,
-                        expectedNumber: number);
+                        return new UkrainianAgreementContext(
+                            expectedPos: PartOfSpeech.Noun,
+                            expectedCases: cases,
+                            expectedGender: gender,
+                            expectedNumber: number);
+                    }
+
+                    // Substantivized adjectives ("робочий", "новий", "військовий") carry both Adj and Noun tags in VESUM:
+                    // provide non-penalizing agreement preference without hard POS mismatch penalty.
+                    if (AllCandidatesAreAdjectiveOrNoun(prevCandidates))
+                    {
+                        (GrammarCase[]? cases, GrammarGender? gender, GrammarNumber? number) =
+                            AggregateNominalFeatures(prevCandidates, PartOfSpeech.Adjective);
+
+                        return new UkrainianAgreementContext(
+                            expectedPos: null,
+                            expectedCases: cases,
+                            expectedGender: gender,
+                            expectedNumber: number);
+                    }
                 }
 
                 if (prevTag.PartOfSpeech is PartOfSpeech.Noun or PartOfSpeech.Pronoun &&
                     prevTag.Case == GrammarCase.Nominative &&
-                    AllCandidatesAreNominal(prevCandidates))
+                    AllCandidatesAreNominal(prevToken, prevCandidates))
                 {
                     return new UkrainianAgreementContext(
                         expectedPos: PartOfSpeech.Verb,
@@ -98,7 +134,7 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
         if (nextToken is { Kind: TokenKind.Word })
         {
             IReadOnlyList<MorphologicalEntry> nextCandidates = morphologyLayer.GetCandidates(nextToken.DocumentIndex);
-            if (nextCandidates.Count > 0 && AllCandidatesAreNominal(nextCandidates))
+            if (nextCandidates.Count > 0 && AllCandidatesAreNominal(nextToken, nextCandidates))
             {
                 (GrammarCase[]? cases, GrammarGender? gender, GrammarNumber? number) =
                     AggregateNominalFeatures(nextCandidates, expectedNominal: null);
@@ -135,7 +171,6 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
             if (seed.Source == "SymSpell.Split")
                 continue;
 
-            // Do not distort an already-agreeing ultra-high-confidence seed into a different inflection
             if (seed.EditDistance <= 0.25f &&
                 seed.HeuristicConfidence >= 0.85f &&
                 ScoreAgreement(seed, ukContext) >= 0f)
@@ -263,6 +298,11 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
             if (tag.PartOfSpeech != context.ExpectedPos.Value)
                 return _profile.PosMismatchPenalty;
         }
+        else if (tag.PartOfSpeech is PartOfSpeech.Adverb or PartOfSpeech.Conjunction or PartOfSpeech.Particle or PartOfSpeech.Preposition or PartOfSpeech.Verb)
+        {
+            // Soft nominal context (substantivized adjective before OOV): non-nominal POS receives neutral 0 rather than spurious bonus
+            return 0f;
+        }
 
         if (context.ExpectedCases is not null)
         {
@@ -353,9 +393,30 @@ public sealed class UkMorphologicalContextScorer : IMorphologicalContextScorer<U
         return true;
     }
 
-    private static bool AllCandidatesAreNominal(IReadOnlyList<MorphologicalEntry> entries)
+    private static bool AllCandidatesAreAdjectiveOrNoun(IReadOnlyList<MorphologicalEntry> entries)
     {
         if (entries.Count == 0)
+            return false;
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Tag is not UkMorphologyTag tag ||
+                tag.PartOfSpeech is not (PartOfSpeech.Adjective or PartOfSpeech.Noun))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool AllCandidatesAreNominal(Token token, IReadOnlyList<MorphologicalEntry> entries)
+    {
+        if (entries.Count == 0)
+            return false;
+
+        string norm = UkrainianWordNormalizer.NormalizeForLexicon(token.NormalizedText);
+        if (_ukrainianPronouns.Contains(norm))
             return false;
 
         for (int i = 0; i < entries.Count; i++)

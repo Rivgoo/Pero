@@ -235,6 +235,7 @@ public sealed class SafePenaltyMatrix
 
         IReadOnlyDictionary<char, KeyboardKeyGeometry>? geometries = definition.KeyGeometries;
         IReadOnlyDictionary<char, (float X, float Y)>? coords = definition.KeyboardCoordinates;
+        float neighborRadiusSq = definition.NeighborRadius * definition.NeighborRadius;
 
         for (int i = 0; i < size; i++)
         {
@@ -263,12 +264,19 @@ public sealed class SafePenaltyMatrix
                     geometries.TryGetValue(expected, out KeyboardKeyGeometry g1) &&
                     geometries.TryGetValue(actual, out KeyboardKeyGeometry g2))
                 {
-                    float dx = (g1.X - g2.X) / definition.AnisotropicSigmaX;
-                    float dy = (g1.Y - g2.Y) / definition.AnisotropicSigmaY;
+                    float rawDx = g1.X - g2.X;
+                    float rawDy = g1.Y - g2.Y;
+                    bool isPhysicalNeighbor = ((rawDx * rawDx) + (rawDy * rawDy)) <= neighborRadiusSq;
+
+                    float dx = rawDx / definition.AnisotropicSigmaX;
+                    float dy = rawDy / definition.AnisotropicSigmaY;
                     float gamma = ResolveBiomechanicalMultiplier(g1, g2, definition);
                     float distance = MathF.Sqrt((dx * dx) + (dy * dy)) * gamma;
                     float normalized = Math.Clamp(distance / definition.MaxKeyboardDistance, 0f, 1f);
                     float kbCost = definition.MinKeyboardSubstitutionCost + (definition.KeyboardDistanceWeight * normalized);
+                    if (!isPhysicalNeighbor)
+                        kbCost += definition.NonNeighborSubstitutionPenalty;
+
                     bestCost = Math.Min(bestCost, kbCost);
                 }
                 else if (coords is not null &&
@@ -345,6 +353,7 @@ public sealed class SafePenaltyMatrix
         IsValidNonNegativeFinite(definition.CrossOsDiacriticPairCost) &&
         IsValidNonNegativeFinite(definition.MinKeyboardSubstitutionCost) &&
         IsValidNonNegativeFinite(definition.KeyboardDistanceWeight) &&
+        IsValidNonNegativeFinite(definition.NonNeighborSubstitutionPenalty) &&
         IsValidNonNegativeFinite(definition.DefaultUnknownCharSubstitutionCost) &&
         IsValidNonNegativeFinite(definition.VowelInsertionCost) &&
         IsValidNonNegativeFinite(definition.ConsonantInsertionCost) &&

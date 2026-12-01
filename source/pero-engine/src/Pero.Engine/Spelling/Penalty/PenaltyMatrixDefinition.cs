@@ -23,6 +23,7 @@ public sealed record PenaltyMatrixDefinition
     public float CrossOsDiacriticPairCost { get; init; } = 0.14f;
     public float MinKeyboardSubstitutionCost { get; init; } = 0.15f;
     public float KeyboardDistanceWeight { get; init; } = 0.85f;
+    public float NonNeighborSubstitutionPenalty { get; init; } = 0f;
     public float DefaultUnknownCharSubstitutionCost { get; init; } = 1.00f;
     public float VowelInsertionCost { get; init; } = 0.70f;
     public float ConsonantInsertionCost { get; init; } = 0.95f;

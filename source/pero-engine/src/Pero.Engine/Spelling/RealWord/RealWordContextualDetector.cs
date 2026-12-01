@@ -17,7 +17,7 @@ public readonly record struct RealWordProposal<TTag>(
 
 /// <summary>
 /// Tier-5 Dual-Gate Real-Word Contextual Error Detector (TYP-I01..TYP-I19, TYP-G09, TYP-K08, TYP-K09).
-/// Combines high-precision Gate-A syntactic impossibility rules, Gate-B0 obsolete/substandard low-frequency
+/// Combines high-precision Gate-A syntactic impossibility rules, Gate-B0 obsolete/rare/substandard low-frequency
 /// spelling recovery, and a strict Gate-B zero-bigram biomechanical perplexity margin (FPR &lt;= 0.30%).
 /// </summary>
 public sealed class RealWordContextualDetector<TTag>
@@ -129,11 +129,11 @@ public sealed class RealWordContextualDetector<TTag>
         if (biLeft > 0 || biRight > 0)
             return false;
 
-        // Gate B0: Low-frequency obsolete/archaic/alternative/substandard lexicon form with high-frequency modern 1-edit twin
+        // Gate B0: Rare/obsolete/alternative/bad low-frequency variant with a high-frequency modern 1-edit twin
         if (origFreq <= 3 &&
-            featurePenalty >= 0.45f &&
+            featurePenalty >= 0.25f &&
             (prevHash != 0UL || nextHash != 0UL) &&
-            TryDetectObsoleteVariant(document, token, normalizedLookupWord, origFreq, prevHash, nextHash, out proposal, cancellationToken))
+            TryDetectObsoleteVariant(document, token, normalizedLookupWord, origFreq, featurePenalty, prevHash, nextHash, out proposal, cancellationToken))
         {
             return true;
         }
@@ -202,6 +202,7 @@ public sealed class RealWordContextualDetector<TTag>
         Token token,
         string normalizedLookupWord,
         byte origFreq,
+        float featurePenalty,
         ulong prevHash,
         ulong nextHash,
         out RealWordProposal<TTag> proposal,
@@ -212,11 +213,14 @@ public sealed class RealWordContextualDetector<TTag>
         if (neighbors.Count == 0)
             return false;
 
+        byte minRequiredContextBigram = featurePenalty >= 0.45f ? (byte)15 : (byte)20;
+        byte minModernFreq = featurePenalty >= 0.45f ? (byte)20 : (byte)22;
+
         var modernMatches = new List<CorrectionCandidate<TTag>>(2);
         for (int i = 0; i < neighbors.Count; i++)
         {
             CorrectionCandidate<TTag> cand = neighbors[i];
-            if (cand.EditDistance > 0.35f || cand.Frequency < 20)
+            if (cand.EditDistance > 0.35f || cand.Frequency < minModernFreq)
                 continue;
 
             if (_morphScorer is not null && _morphScorer.ScoreLexicalFeatures(cand) > 0.01f)
@@ -226,7 +230,10 @@ public sealed class RealWordContextualDetector<TTag>
             byte candBiLeft = prevHash != 0UL ? _ngramModel.GetBigramScore(prevHash, candHash) : (byte)0;
             byte candBiRight = nextHash != 0UL ? _ngramModel.GetBigramScore(candHash, nextHash) : (byte)0;
 
-            if (candBiLeft >= 15 || candBiRight >= 15 || (origFreq == 0 && cand.Frequency >= 26))
+            bool hasContextSupport = candBiLeft >= minRequiredContextBigram || candBiRight >= minRequiredContextBigram;
+            bool strictZeroFreqOverride = featurePenalty >= 0.45f && origFreq == 0 && cand.Frequency >= 26;
+
+            if (hasContextSupport || strictZeroFreqOverride)
                 modernMatches.Add(cand);
         }
 

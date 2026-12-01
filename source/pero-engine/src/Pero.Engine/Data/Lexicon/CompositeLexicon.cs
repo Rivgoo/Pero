@@ -1,6 +1,7 @@
 using Pero.Core.Lexicon;
 using Pero.Core.Morphology;
 using Pero.Engine.Data.Caching;
+using Pero.Engine.Data.Fst;
 
 namespace Pero.Engine.Data.Lexicon;
 
@@ -31,6 +32,8 @@ public sealed class CompositeLexicon<TTag> : IMorphologicalLexicon<TTag>
     }
 
     public LexiconMetadata Metadata => _baseLexicon.Metadata;
+
+    public FstMorphologicalLexicon<TTag>? BaseFstLexicon => _baseLexicon as FstMorphologicalLexicon<TTag>;
 
     public bool Contains(ReadOnlySpan<char> word) => _baseLexicon.Contains(word);
 

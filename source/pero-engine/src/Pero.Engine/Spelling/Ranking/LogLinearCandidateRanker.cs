@@ -17,6 +17,8 @@ namespace Pero.Engine.Spelling.Ranking;
 /// </summary>
 public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
 {
+    private const int MaxStackEditLength = 64;
+
     private readonly NgramLanguageModel _ngramModel;
     private readonly SpellingScoringWeights _weights;
     private readonly IMorphologicalContextScorer<TTag>? _morphScorer;
@@ -132,8 +134,8 @@ public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
         topCandidate.Breakdown.SessionBonus <= 0.01f;
 
     /// <summary>
-    /// Extended abstention gate additionally rejecting severe length-collapse gibberish matches
-    /// (e.g., 9-character keyboard mashing mapped to a 2-character function word).
+    /// Extended abstention gate additionally rejecting severe length-collapse matches and high
+    /// unweighted edit-count / corruption-ratio keyboard mash without contextual or heuristic support.
     /// </summary>
     public bool ShouldAbstain(ReadOnlySpan<char> typedWord, ScoredCandidate<TTag> topCandidate)
     {
@@ -141,13 +143,33 @@ public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
             return true;
 
         string candidateWord = topCandidate.Candidate.Word;
-        if (!candidateWord.Contains(' ') &&
-            typedWord.Length >= 6 &&
+        if (candidateWord.Contains(' '))
+            return false;
+
+        if (typedWord.Length >= 6 &&
             candidateWord.Length <= typedWord.Length - 4 &&
             topCandidate.Candidate.EditDistance > 1.35f &&
             topCandidate.Breakdown.HeuristicConfidence <= 0.01f)
         {
             return true;
+        }
+
+        if (topCandidate.Breakdown.BigramContext <= 0.01f &&
+            topCandidate.Breakdown.TrigramContext <= 0.01f &&
+            topCandidate.Breakdown.HeuristicConfidence <= 0.01f &&
+            topCandidate.Breakdown.SessionBonus <= 0.01f &&
+            typedWord.Length <= MaxStackEditLength &&
+            candidateWord.Length <= MaxStackEditLength)
+        {
+            int rawEdits = ComputeUnweightedDamerauLevenshtein(typedWord, candidateWord.AsSpan());
+            int maxLen = Math.Max(1, Math.Max(typedWord.Length, candidateWord.Length));
+            float corruptionRatio = (float)rawEdits / maxLen;
+
+            if (rawEdits >= 4)
+                return true;
+
+            if (rawEdits >= 3 && corruptionRatio >= 0.45f && topCandidate.Candidate.EditDistance >= 1.25f)
+                return true;
         }
 
         return false;
@@ -173,9 +195,7 @@ public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
 
         float heuristicConfidence = Math.Clamp(candidate.HeuristicConfidence, 0f, 1f);
 
-        float trajectoryPenalty = _penaltyMatrix is not null && !candidate.Word.Contains(' ')
-            ? TrajectorySimilarityScorer.ComputeNormalizedMsd(typedNormalized, candidate.Word.AsSpan(), _penaltyMatrix)
-            : 0f;
+        float trajectoryPenalty = ComputeTrajectoryPenalty(typedNormalized, candidate.Word.AsSpan());
 
         float lexicalFeaturePenalty = _morphScorer is not null
             ? Math.Clamp(_morphScorer.ScoreLexicalFeatures(candidate), 0f, 1f)
@@ -203,6 +223,25 @@ public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
             heuristicConfidence,
             trajectoryPenalty,
             lexicalFeaturePenalty);
+    }
+
+    private float ComputeTrajectoryPenalty(ReadOnlySpan<char> typedNormalized, ReadOnlySpan<char> candidateWord)
+    {
+        if (_penaltyMatrix is null || candidateWord.Contains(' '))
+            return 0f;
+
+        if (typedNormalized.Length == candidateWord.Length)
+            return TrajectorySimilarityScorer.ComputeNormalizedMsd(typedNormalized, candidateWord, _penaltyMatrix);
+
+        if (typedNormalized.Length <= MaxStackEditLength && HasElongationRun3Plus(typedNormalized))
+        {
+            Span<char> collapsed = stackalloc char[typedNormalized.Length];
+            int len = CollapseThreePlusRuns(typedNormalized, collapsed);
+            if (len == candidateWord.Length)
+                return TrajectorySimilarityScorer.ComputeNormalizedMsd(collapsed[..len], candidateWord, _penaltyMatrix);
+        }
+
+        return 0f;
     }
 
     private (float BigramContext, float TrigramContext) EvaluateNgramContext(
@@ -316,6 +355,97 @@ public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
             : 0f;
 
         return (bigramNormalized, trigramNormalized);
+    }
+
+    private static int ComputeUnweightedDamerauLevenshtein(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    {
+        int n = a.Length;
+        int m = b.Length;
+        if (n == 0)
+            return m;
+        if (m == 0)
+            return n;
+
+        int stride = m + 1;
+        Span<int> prevPrev = stackalloc int[stride];
+        Span<int> prev = stackalloc int[stride];
+        Span<int> curr = stackalloc int[stride];
+
+        for (int j = 0; j <= m; j++)
+            prev[j] = j;
+
+        for (int i = 1; i <= n; i++)
+        {
+            curr[0] = i;
+            for (int j = 1; j <= m; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                int del = prev[j] + 1;
+                int ins = curr[j - 1] + 1;
+                int sub = prev[j - 1] + cost;
+
+                int min = del < ins ? del : ins;
+                if (sub < min)
+                    min = sub;
+
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                {
+                    int transp = prevPrev[j - 2] + 1;
+                    if (transp < min)
+                        min = transp;
+                }
+
+                curr[j] = min;
+            }
+
+            curr.CopyTo(prevPrev);
+            Span<int> tmp = prevPrev;
+            prevPrev = prev;
+            prev = curr;
+            curr = tmp;
+        }
+
+        return prev[m];
+    }
+
+    private static bool HasElongationRun3Plus(ReadOnlySpan<char> word)
+    {
+        int run = 1;
+        for (int i = 1; i < word.Length; i++)
+        {
+            if (word[i] == word[i - 1])
+            {
+                if (++run >= 3)
+                    return true;
+            }
+            else
+            {
+                run = 1;
+            }
+        }
+
+        return false;
+    }
+
+    private static int CollapseThreePlusRuns(ReadOnlySpan<char> source, Span<char> destination)
+    {
+        int written = 0;
+        int i = 0;
+
+        while (i < source.Length)
+        {
+            char c = source[i];
+            int start = i;
+            while (i < source.Length && source[i] == c)
+                i++;
+
+            int runLen = i - start;
+            int emit = runLen == 2 ? 2 : 1;
+            for (int k = 0; k < emit; k++)
+                destination[written++] = c;
+        }
+
+        return written;
     }
 
     private static Sentence? ResolveSentence(AnalyzedDocument document, Token errorToken)

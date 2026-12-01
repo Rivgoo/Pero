@@ -26,7 +26,8 @@ public sealed class ViterbiWordSegmenter<TTag>(
     IReadOnlySet<char> allowedSingleChars,
     IReadOnlySet<char> bottomRowSpaceConfusables,
     IMorphologicalContextScorer<TTag>? morphScorer = null,
-    ThreadSafeFuzzyMatcher<TTag>? fuzzyMatcher = null)
+    ThreadSafeFuzzyMatcher<TTag>? fuzzyMatcher = null,
+    OmissionCandidateResolver<TTag>? omissionResolver = null)
     where TTag : MorphologicalTag
 {
     private const int MaxSegmentWordLength = 36;
@@ -40,6 +41,7 @@ public sealed class ViterbiWordSegmenter<TTag>(
     private readonly IReadOnlySet<char> _bottomRowSpaceConfusables = bottomRowSpaceConfusables ?? throw new ArgumentNullException(nameof(bottomRowSpaceConfusables));
     private readonly IMorphologicalContextScorer<TTag>? _morphScorer = morphScorer;
     private readonly ThreadSafeFuzzyMatcher<TTag>? _fuzzyMatcher = fuzzyMatcher;
+    private readonly OmissionCandidateResolver<TTag>? _omissionResolver = omissionResolver;
 
     public void CollectExactSegmentations(
         ReadOnlySpan<char> word,
@@ -52,7 +54,7 @@ public sealed class ViterbiWordSegmenter<TTag>(
         if (len < 4 || len > MaxSegmentWordLength)
             return;
 
-        // 1. TYP-D13: Missing hyphen inside valid compound ("поукраїнськи" -> "по-українськи")
+        // 1. TYP-D13: Missing hyphen inside valid compound ("поукраїнськи" -> "по-українськи", "простонапросто" -> "просто-напросто")
         CollectHyphenInsertions(word, destination);
 
         // 2. Constrained 2D Viterbi DP dp[seg, pos] with strictly positive step costs
@@ -62,7 +64,7 @@ public sealed class ViterbiWordSegmenter<TTag>(
         for (int idx = 0; idx < dp.Length; idx++)
             dp[idx] = DpState.Unreachable;
 
-        dp[0] = new DpState(0f, -1, context.PrevWordHash, byte.MaxValue, InternalBigramCount: 0);
+        dp[0] = new DpState(0f, -1, context.PrevWordHash, byte.MaxValue, InternalBigramCount: 0, HasWeakTrailingSingle: false);
 
         for (int seg = 1; seg <= maxSeg; seg++)
         {
@@ -87,7 +89,7 @@ public sealed class ViterbiWordSegmenter<TTag>(
                     if (!_lexicon.TryGetFrequencyAndTags(part, out byte freq, out TTag[] tags))
                         continue;
 
-                    if (IsBadLexicalFragment(tags))
+                    if (IsBadLexicalFragment(tags, part.Length))
                         continue;
 
                     ulong partHash = MurmurHash3.Hash(part);
@@ -99,12 +101,13 @@ public sealed class ViterbiWordSegmenter<TTag>(
                         ? _ngramModel.GetBigramScore(partHash, context.NextWordHash)
                         : (byte)0;
 
-                    if (!PassesPartQualityGate(part.Length, freq, biScore, rightBi))
+                    if (!PassesPartQualityGate(part, seg, j == len, freq, biScore, rightBi))
                         continue;
 
+                    bool weakTrailingSingle = j == len && part.Length == 1 && rightBi == 0;
                     float basePartCost = part.Length switch
                     {
-                        1 => 1.30f,
+                        1 => weakTrailingSingle ? 1.65f : 1.30f,
                         2 => 1.00f,
                         3 => 0.90f,
                         _ => 0.80f
@@ -124,13 +127,13 @@ public sealed class ViterbiWordSegmenter<TTag>(
                             i,
                             partHash,
                             Math.Min(prevState.MinFrequency, freq),
-                            nextInternalBiCount);
+                            nextInternalBiCount,
+                            weakTrailingSingle);
                     }
                 }
             }
         }
 
-        // Emit best 2-segment split and (when supported) best 3-segment split so the Log-Linear Ranker compares both
         for (int seg = 2; seg <= maxSeg; seg++)
         {
             DpState terminal = dp[(seg * stride) + len];
@@ -142,9 +145,13 @@ public sealed class ViterbiWordSegmenter<TTag>(
                 continue;
 
             string phrase = ReconstructPhrase(word, dp, seg, len, stride);
-            float editCost = seg == 2
-                ? (hasInternalSupport || terminal.MinFrequency >= 16 ? 0.55f : 0.85f)
-                : 0.72f + (0.16f * (seg - 3));
+            float editCost;
+            if (terminal.HasWeakTrailingSingle)
+                editCost = 0.82f + (0.14f * (seg - 2));
+            else if (seg == 2)
+                editCost = hasInternalSupport || terminal.MinFrequency >= 16 ? 0.55f : 0.85f;
+            else
+                editCost = 0.72f + (0.16f * (seg - 3));
 
             destination.Add(new CorrectionCandidate<TTag>(
                 phrase,
@@ -174,20 +181,20 @@ public sealed class ViterbiWordSegmenter<TTag>(
 
         int initialCount = destination.Count;
 
-        // Suffix-anchored ("првитсвіт" -> "привіт світ")
+        // Suffix-anchored ("првитсвіт" -> "привіт світ", "праабюджетних" -> "права бюджетних")
         for (int split = 3; split <= word.Length - 3; split++)
         {
             ReadOnlySpan<char> right = word[split..];
             if (!_lexicon.TryGetFrequencyAndTags(right, out byte rightFreq, out TTag[] rightTags) ||
                 rightFreq < 8 ||
-                IsBadLexicalFragment(rightTags))
+                IsBadLexicalFragment(rightTags, right.Length))
             {
                 continue;
             }
 
             ulong rightHash = MurmurHash3.Hash(right);
             string leftSlice = word[..split].ToString();
-            IReadOnlyList<CorrectionCandidate<TTag>> leftFixes = ResolveAnchoredPartFixes(leftSlice, cancellationToken);
+            List<CorrectionCandidate<TTag>> leftFixes = ResolveAnchoredPartFixes(leftSlice, cancellationToken);
             int beforeEmit = destination.Count;
             EmitLeftAnchoredFixes(leftFixes, right.ToString(), rightHash, rightFreq, destination);
             if (destination.Count > beforeEmit)
@@ -203,14 +210,14 @@ public sealed class ViterbiWordSegmenter<TTag>(
             ReadOnlySpan<char> left = word[..split];
             if (!_lexicon.TryGetFrequencyAndTags(left, out byte leftFreq, out TTag[] leftTags) ||
                 leftFreq < 8 ||
-                IsBadLexicalFragment(leftTags))
+                IsBadLexicalFragment(leftTags, left.Length))
             {
                 continue;
             }
 
             ulong leftHash = MurmurHash3.Hash(left);
             string rightSlice = word[split..].ToString();
-            IReadOnlyList<CorrectionCandidate<TTag>> rightFixes = ResolveAnchoredPartFixes(rightSlice, cancellationToken);
+            List<CorrectionCandidate<TTag>> rightFixes = ResolveAnchoredPartFixes(rightSlice, cancellationToken);
             int beforeEmit = destination.Count;
             EmitRightAnchoredFixes(rightFixes, left.ToString(), leftHash, leftFreq, destination);
             if (destination.Count > beforeEmit)
@@ -218,22 +225,57 @@ public sealed class ViterbiWordSegmenter<TTag>(
         }
     }
 
-    private IReadOnlyList<CorrectionCandidate<TTag>> ResolveAnchoredPartFixes(
+    private List<CorrectionCandidate<TTag>> ResolveAnchoredPartFixes(
         string part,
         CancellationToken cancellationToken)
     {
+        var pool = new Dictionary<string, CorrectionCandidate<TTag>>(StringComparer.Ordinal);
+
         IReadOnlyList<CorrectionCandidate<TTag>> symHits = _symSpell.GetCandidates(part, cancellationToken);
-        if (symHits.Count > 0)
-            return symHits;
+        MergeInto(pool, symHits);
 
-        if (_fuzzyMatcher is not null && part.Length <= 16)
-            return _fuzzyMatcher.Suggest(part, cancellationToken);
+        if (_omissionResolver is not null)
+        {
+            var omissionHits = new List<CorrectionCandidate<TTag>>(8);
+            _omissionResolver.CollectCandidates(part.AsSpan(), omissionHits, cancellationToken);
+            MergeInto(pool, omissionHits);
+        }
 
-        // Language-agnostic 2-edit fallback (1 adjacent transposition + 1 insertion, e.g., "првит" -> "привіт")
-        if (part.Length is >= 4 and <= 8)
-            return ProbeTranspositionPlusInsertion(part, cancellationToken);
+        if (_fuzzyMatcher is not null && part.Length <= 16 && !HasHitAtOrBelow(pool, 0.55f))
+            MergeInto(pool, _fuzzyMatcher.Suggest(part, cancellationToken));
 
-        return [];
+        if (pool.Count == 0 && part.Length is >= 4 and <= 8)
+            MergeInto(pool, ProbeTranspositionPlusInsertion(part, cancellationToken));
+
+        var sorted = new List<CorrectionCandidate<TTag>>(pool.Values);
+        sorted.Sort();
+        return sorted;
+    }
+
+    private static void MergeInto(
+        Dictionary<string, CorrectionCandidate<TTag>> map,
+        IReadOnlyList<CorrectionCandidate<TTag>> source)
+    {
+        for (int i = 0; i < source.Count; i++)
+        {
+            CorrectionCandidate<TTag> cand = source[i];
+            if (!map.TryGetValue(cand.Word, out CorrectionCandidate<TTag> existing) ||
+                cand.BaseScore < existing.BaseScore)
+            {
+                map[cand.Word] = cand;
+            }
+        }
+    }
+
+    private static bool HasHitAtOrBelow(Dictionary<string, CorrectionCandidate<TTag>> map, float maxEditDistance)
+    {
+        foreach (CorrectionCandidate<TTag> cand in map.Values)
+        {
+            if (cand.EditDistance <= maxEditDistance)
+                return true;
+        }
+
+        return false;
     }
 
     private List<CorrectionCandidate<TTag>> ProbeTranspositionPlusInsertion(
@@ -281,24 +323,46 @@ public sealed class ViterbiWordSegmenter<TTag>(
         return results;
     }
 
-    private bool PassesPartQualityGate(int partLength, byte freq, byte biScore, byte rightBi)
+    private bool PassesPartQualityGate(
+        ReadOnlySpan<char> part,
+        int segmentNumber,
+        bool isFinalSegment,
+        byte freq,
+        byte biScore,
+        byte rightBi)
     {
+        if (part.Length == 1 && part[0] is 'ж' or 'б')
+            return segmentNumber >= 2 && biScore > 0;
+
+        if (isFinalSegment && part.Length == 1 && !_ngramModel.IsEmpty && biScore < 20 && rightBi == 0)
+            return false;
+
         if (biScore > 0 || rightBi > 0)
             return true;
 
-        if (partLength == 1)
+        if (part.Length == 1)
             return freq >= 16;
 
-        if (partLength == 2)
+        if (part.Length == 2)
             return freq >= MinTwoCharPartFrequency;
 
-        if (partLength == 3)
+        if (part.Length == 3)
             return freq >= MinThreeCharPartFrequency;
 
         return true;
     }
 
-    private bool IsBadLexicalFragment(TTag[] tags)
+    private bool IsBadLexicalFragment(TTag[] tags, int partLength)
+    {
+        if (_morphScorer is null || tags.Length == 0)
+            return false;
+
+        var probe = new CorrectionCandidate<TTag>("x", 0f, 0, 0f, tags);
+        float penalty = _morphScorer.ScoreLexicalFeatures(probe);
+        return partLength <= 3 ? penalty >= 0.45f : penalty >= 0.80f;
+    }
+
+    private bool IsSeverelyBadCompound(TTag[] tags)
     {
         if (_morphScorer is null || tags.Length == 0)
             return false;
@@ -316,7 +380,7 @@ public sealed class ViterbiWordSegmenter<TTag>(
             buffer[k] = '-';
             word[k..].CopyTo(buffer[(k + 1)..]);
 
-            if (!_lexicon.TryGetFrequencyAndTags(buffer, out byte freq, out TTag[] tags) || IsBadLexicalFragment(tags))
+            if (!_lexicon.TryGetFrequencyAndTags(buffer, out byte freq, out TTag[] tags) || IsSeverelyBadCompound(tags))
                 continue;
 
             destination.Add(new CorrectionCandidate<TTag>(
@@ -344,8 +408,8 @@ public sealed class ViterbiWordSegmenter<TTag>(
             ReadOnlySpan<char> right = word[(k + 1)..];
             if (!_lexicon.TryGetFrequencyAndTags(left, out byte lFreq, out TTag[] lTags) ||
                 !_lexicon.TryGetFrequencyAndTags(right, out byte rFreq, out TTag[] rTags) ||
-                IsBadLexicalFragment(lTags) ||
-                IsBadLexicalFragment(rTags))
+                IsBadLexicalFragment(lTags, left.Length) ||
+                IsBadLexicalFragment(rTags, right.Length))
             {
                 continue;
             }
@@ -378,89 +442,125 @@ public sealed class ViterbiWordSegmenter<TTag>(
     }
 
     private void EmitLeftAnchoredFixes(
-        IReadOnlyList<CorrectionCandidate<TTag>> fixes,
+        List<CorrectionCandidate<TTag>> fixes,
         string rightAnchor,
         ulong rightHash,
         byte rightFreq,
         ICollection<CorrectionCandidate<TTag>> destination)
     {
-        int cap = Math.Min(fixes.Count, 3);
+        int cap = Math.Min(fixes.Count, 12);
+        var bigramSupported = new List<CorrectionCandidate<TTag>>(4);
+        var fallbacks = new List<CorrectionCandidate<TTag>>(4);
+
         for (int i = 0; i < cap; i++)
         {
             CorrectionCandidate<TTag> fix = fixes[i];
-            if (fix.EditDistance > 1.05f || fix.Word.Contains(' '))
+            if (fix.EditDistance > 1.35f || fix.Word.Contains(' '))
                 continue;
 
             byte bi = _ngramModel.IsEmpty
                 ? (byte)0
                 : _ngramModel.GetBigramScore(MurmurHash3.Hash(fix.Word), rightHash);
 
-            bool strongLongFallback = fix.EditDistance <= 0.65f &&
-                                      fix.Word.Length >= 4 &&
-                                      rightAnchor.Length >= 4 &&
-                                      fix.Frequency >= 8 &&
-                                      rightFreq >= 8;
+            if (bi > 0 || _ngramModel.IsEmpty)
+            {
+                if (_ngramModel.IsEmpty && fix.Frequency < 12)
+                    continue;
 
-            if (!_ngramModel.IsEmpty && bi == 0 && !strongLongFallback)
-                continue;
-
-            if (_ngramModel.IsEmpty && fix.Frequency < 12)
-                continue;
-
-            float editCost = (bi > 0 ? 0.45f : 0.62f) + fix.EditDistance;
-            byte minFreq = Math.Min(fix.Frequency, rightFreq);
-            destination.Add(new CorrectionCandidate<TTag>(
-                $"{fix.Word} {rightAnchor}",
-                editCost,
-                minFreq,
-                baseScore: editCost - (minFreq * 0.02f) - ((bi / 255f) * 0.60f),
-                tagsets: [],
-                heuristicConfidence: bi > 0 ? 0.65f : 0.45f,
-                source: "SymSpell.Split"));
+                float editCost = 0.45f + fix.EditDistance;
+                byte minFreq = Math.Min(fix.Frequency, rightFreq);
+                bigramSupported.Add(new CorrectionCandidate<TTag>(
+                    $"{fix.Word} {rightAnchor}",
+                    editCost,
+                    minFreq,
+                    baseScore: editCost - (minFreq * 0.02f) - ((bi / 255f) * 0.60f),
+                    tagsets: [],
+                    heuristicConfidence: 0.65f,
+                    source: "SymSpell.Split"));
+            }
+            else if (fix.EditDistance <= 0.65f &&
+                     fix.Word.Length >= 4 &&
+                     rightAnchor.Length >= 4 &&
+                     fix.Frequency >= 8 &&
+                     rightFreq >= 8)
+            {
+                float editCost = 0.78f + fix.EditDistance;
+                byte minFreq = Math.Min(fix.Frequency, rightFreq);
+                fallbacks.Add(new CorrectionCandidate<TTag>(
+                    $"{fix.Word} {rightAnchor}",
+                    editCost,
+                    minFreq,
+                    baseScore: editCost - (minFreq * 0.02f),
+                    tagsets: [],
+                    heuristicConfidence: 0.35f,
+                    source: "SymSpell.Split"));
+            }
         }
+
+        List<CorrectionCandidate<TTag>> selected = bigramSupported.Count > 0 ? bigramSupported : fallbacks;
+        for (int i = 0; i < selected.Count; i++)
+            destination.Add(selected[i]);
     }
 
     private void EmitRightAnchoredFixes(
-        IReadOnlyList<CorrectionCandidate<TTag>> fixes,
+        List<CorrectionCandidate<TTag>> fixes,
         string leftAnchor,
         ulong leftHash,
         byte leftFreq,
         ICollection<CorrectionCandidate<TTag>> destination)
     {
-        int cap = Math.Min(fixes.Count, 3);
+        int cap = Math.Min(fixes.Count, 12);
+        var bigramSupported = new List<CorrectionCandidate<TTag>>(4);
+        var fallbacks = new List<CorrectionCandidate<TTag>>(4);
+
         for (int i = 0; i < cap; i++)
         {
             CorrectionCandidate<TTag> fix = fixes[i];
-            if (fix.EditDistance > 1.05f || fix.Word.Contains(' '))
+            if (fix.EditDistance > 1.35f || fix.Word.Contains(' '))
                 continue;
 
             byte bi = _ngramModel.IsEmpty
                 ? (byte)0
                 : _ngramModel.GetBigramScore(leftHash, MurmurHash3.Hash(fix.Word));
 
-            bool strongLongFallback = fix.EditDistance <= 0.65f &&
-                                      leftAnchor.Length >= 4 &&
-                                      fix.Word.Length >= 4 &&
-                                      leftFreq >= 8 &&
-                                      fix.Frequency >= 8;
+            if (bi > 0 || _ngramModel.IsEmpty)
+            {
+                if (_ngramModel.IsEmpty && fix.Frequency < 12)
+                    continue;
 
-            if (!_ngramModel.IsEmpty && bi == 0 && !strongLongFallback)
-                continue;
-
-            if (_ngramModel.IsEmpty && fix.Frequency < 12)
-                continue;
-
-            float editCost = (bi > 0 ? 0.45f : 0.62f) + fix.EditDistance;
-            byte minFreq = Math.Min(fix.Frequency, leftFreq);
-            destination.Add(new CorrectionCandidate<TTag>(
-                $"{leftAnchor} {fix.Word}",
-                editCost,
-                minFreq,
-                baseScore: editCost - (minFreq * 0.02f) - ((bi / 255f) * 0.60f),
-                tagsets: [],
-                heuristicConfidence: bi > 0 ? 0.65f : 0.45f,
-                source: "SymSpell.Split"));
+                float editCost = 0.45f + fix.EditDistance;
+                byte minFreq = Math.Min(fix.Frequency, leftFreq);
+                bigramSupported.Add(new CorrectionCandidate<TTag>(
+                    $"{leftAnchor} {fix.Word}",
+                    editCost,
+                    minFreq,
+                    baseScore: editCost - (minFreq * 0.02f) - ((bi / 255f) * 0.60f),
+                    tagsets: [],
+                    heuristicConfidence: 0.65f,
+                    source: "SymSpell.Split"));
+            }
+            else if (fix.EditDistance <= 0.65f &&
+                     leftAnchor.Length >= 4 &&
+                     fix.Word.Length >= 4 &&
+                     leftFreq >= 8 &&
+                     fix.Frequency >= 8)
+            {
+                float editCost = 0.78f + fix.EditDistance;
+                byte minFreq = Math.Min(fix.Frequency, leftFreq);
+                fallbacks.Add(new CorrectionCandidate<TTag>(
+                    $"{leftAnchor} {fix.Word}",
+                    editCost,
+                    minFreq,
+                    baseScore: editCost - (minFreq * 0.02f),
+                    tagsets: [],
+                    heuristicConfidence: 0.35f,
+                    source: "SymSpell.Split"));
+            }
         }
+
+        List<CorrectionCandidate<TTag>> selected = bigramSupported.Count > 0 ? bigramSupported : fallbacks;
+        for (int i = 0; i < selected.Count; i++)
+            destination.Add(selected[i]);
     }
 
     private static string ReconstructPhrase(
@@ -491,9 +591,10 @@ public sealed class ViterbiWordSegmenter<TTag>(
         int PrevIndex,
         ulong LastWordHash,
         byte MinFrequency,
-        int InternalBigramCount)
+        int InternalBigramCount,
+        bool HasWeakTrailingSingle)
     {
-        public static DpState Unreachable { get; } = new(float.PositiveInfinity, -1, 0UL, 0, 0);
+        public static DpState Unreachable { get; } = new(float.PositiveInfinity, -1, 0UL, 0, 0, false);
         public bool IsReachable => !float.IsPositiveInfinity(Cost);
     }
 }

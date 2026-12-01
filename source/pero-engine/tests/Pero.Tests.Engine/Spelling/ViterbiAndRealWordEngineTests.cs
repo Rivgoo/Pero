@@ -25,6 +25,7 @@ public sealed class ViterbiAndRealWordEngineTests
             .Add("не", "не", new SyntheticMorphologyTag("part"), 31)
             .Add("знаю", "знати", new SyntheticMorphologyTag("verb"), 28)
             .Add("по-українськи", "по-українськи", new SyntheticMorphologyTag("adv"), 22)
+            .Add("просто-напросто", "просто-напросто", new SyntheticMorphologyTag("adv", "subst"), 14)
             .Add("добрий", "добрий", new SyntheticMorphologyTag("adj"), 26)
             .Add("день", "день", new SyntheticMorphologyTag("noun"), 29)
             .Add("привіт", "привіт", new SyntheticMorphologyTag("intj"), 27)
@@ -48,7 +49,7 @@ public sealed class ViterbiAndRealWordEngineTests
             lexicon,
             ngrams,
             symSpell,
-            new HashSet<char> { 'в', 'у', 'з', 'і', 'й', 'а', 'о', 'я', 'є' },
+            new HashSet<char> { 'в', 'у', 'з', 'і', 'й', 'а', 'о', 'я', 'є', 'ж', 'б' },
             new HashSet<char> { 'с', 'м', 'и', 'т', 'ь', 'б' });
 
         var hits = new List<CorrectionCandidate<SyntheticMorphologyTag>>();
@@ -117,13 +118,19 @@ public sealed class ViterbiAndRealWordEngineTests
         ranked[1].Breakdown.LexicalFeaturePenalty.Should().BeApproximately(0.50f, 1e-5f);
         ranked[1].Breakdown.TrajectoryPenalty.Should().BeGreaterThan(ranked[0].Breakdown.TrajectoryPenalty);
 
-        // Abstention gate triggers on high-edit zero-context gibberish
         var gibberishHit = new ScoredCandidate<SyntheticMorphologyTag>(
             new CorrectionCandidate<SyntheticMorphologyTag>("щось", 1.95f, 10, 1.5f),
             new ScoreBreakdown(1.95f, 1.95f, 0.3f, 0f, 0f, 0f, 0f, 0f));
 
         ranker.ShouldAbstain(gibberishHit).Should().BeTrue();
-        ranker.ShouldAbstain(ranked[0]).Should().BeFalse();
+        ranker.ShouldAbstain("прівіт".AsSpan(), ranked[0]).Should().BeFalse();
+
+        // High raw edit count + high corruption ratio gibberish ("аівпаівп" -> "виспіви" at 1.64f) must abstain
+        var mashHit = new ScoredCandidate<SyntheticMorphologyTag>(
+            new CorrectionCandidate<SyntheticMorphologyTag>("виспіви", 1.64f, 6, 1.4f),
+            new ScoreBreakdown(1.40f, 1.64f, 0.19f, 0f, 0f, 0f, 0f, 0f));
+
+        ranker.ShouldAbstain("аівпаівп".AsSpan(), mashHit).Should().BeTrue();
     }
 
     [Fact]

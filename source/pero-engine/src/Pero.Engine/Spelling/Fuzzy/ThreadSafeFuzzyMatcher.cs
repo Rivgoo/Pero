@@ -7,9 +7,10 @@ using Pero.Engine.Spelling.Penalty;
 namespace Pero.Engine.Spelling.Fuzzy;
 
 /// <summary>
-/// Thread-safe, branch-and-bound kinematics-weighted Damerau-Levenshtein searcher traversing <see cref="FstAutomatonReader"/>
-/// using stack-allocated per-request DP buffers, strict edit-distance pruning, Top-K retention,
-/// zero-allocation rejection on full pools, bounded caching, and a strict node-visit budget.
+/// Thread-safe, two-phase root-anchored and exact-arc-first branch-and-bound kinematics-weighted
+/// Damerau-Levenshtein searcher traversing <see cref="FstAutomatonReader"/> using stack-allocated per-request
+/// DP buffers, strict edit-distance pruning, Top-K retention, zero-allocation rejection on full pools,
+/// bounded caching, and a strict node-visit budget.
 /// </summary>
 public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
 {
@@ -95,22 +96,156 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
         var pool = new CandidatePool(_options.MaxResults, _options.MaxInitialDistance);
         int nodesVisited = 0;
 
-        TraverseFst(
-            nodeOffset: 0,
+        int phase1Budget = Math.Min(maxNodesVisited, Math.Max(4_000, maxNodesVisited / 2));
+
+        // Phase 1: Explore exact first char, physical neighbors, phonetic pairs, and 1st-char skips FIRST
+        TraverseRoot(
             targetSpan,
             initialState,
             matrixBuffer,
             rowLength,
             maxRows,
             currentWord,
-            depth: 0,
             in scratchpad,
             pool,
-            maxNodesVisited,
+            phase1Only: true,
+            phase1Budget,
             ref nodesVisited,
             cancellationToken);
 
+        // Phase 2: Fall back to remaining root letters only when Phase 1 did not yield a clean <= 1.25f hit
+        bool hasTightHit = pool.Count > 0 && pool.BestEditDistance <= 1.25f;
+        if (!hasTightHit && nodesVisited < maxNodesVisited)
+        {
+            TraverseRoot(
+                targetSpan,
+                initialState,
+                matrixBuffer,
+                rowLength,
+                maxRows,
+                currentWord,
+                in scratchpad,
+                pool,
+                phase1Only: false,
+                maxNodesVisited,
+                ref nodesVisited,
+                cancellationToken);
+        }
+
         return pool.ToArray();
+    }
+
+    private void TraverseRoot(
+        ReadOnlySpan<char> targetWord,
+        DamerauLevenshteinState rootState,
+        Span<float> matrixBuffer,
+        int rowLength,
+        int maxRows,
+        Span<char> currentWord,
+        in MatcherScratchpad scratchpad,
+        CandidatePool pool,
+        bool phase1Only,
+        int maxNodesVisited,
+        ref int nodesVisited,
+        CancellationToken cancellationToken)
+    {
+        if (nodesVisited >= maxNodesVisited || maxRows <= 1)
+            return;
+
+        nodesVisited++;
+
+        FstAutomatonReader reader = _lexicon.AutomatonReader;
+        if (!reader.TryReadForwardNodeForFuzzy(
+                0,
+                out bool isFinalWithPayload,
+                out int payloadOffset,
+                out int arcsOffset,
+                out byte arcCount))
+        {
+            return;
+        }
+
+        float dynamicBound = ComputeActiveDistanceBound(pool);
+        if (phase1Only && isFinalWithPayload)
+        {
+            float finalDistance = rootState.GetFinalDistance();
+            if (finalDistance <= dynamicBound)
+                TryCaptureCandidate(reader, payloadOffset, [], targetWord.Length, finalDistance, pool);
+        }
+
+        if (!rootState.CanMatch(ComputeActiveDistanceBound(pool)))
+            return;
+
+        Span<float> nextRow = matrixBuffer.Slice(rowLength, rowLength);
+        char firstChar = targetWord[0];
+        int exactRootArcIdx = -1;
+
+        if (phase1Only)
+        {
+            for (int i = 0; i < arcCount; i++)
+            {
+                reader.ReadForwardArc(arcsOffset, i, out char transitionChar, out int nextOffset);
+                if (transitionChar == firstChar)
+                {
+                    exactRootArcIdx = i;
+                    if (nextOffset >= 0)
+                    {
+                        StepIntoArc(
+                            transitionChar,
+                            nextOffset,
+                            targetWord,
+                            rootState,
+                            matrixBuffer,
+                            nextRow,
+                            rowLength,
+                            maxRows,
+                            currentWord,
+                            depth: 0,
+                            in scratchpad,
+                            pool,
+                            maxNodesVisited,
+                            ref nodesVisited,
+                            cancellationToken);
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        for (int i = 0; i < arcCount; i++)
+        {
+            if (nodesVisited >= maxNodesVisited)
+                return;
+
+            if (phase1Only && i == exactRootArcIdx)
+                continue;
+
+            reader.ReadForwardArc(arcsOffset, i, out char transitionChar, out int nextOffset);
+            if (nextOffset < 0)
+                continue;
+
+            bool isPhase1Arc = IsPhase1RootCandidate(transitionChar, targetWord);
+            if (phase1Only != isPhase1Arc)
+                continue;
+
+            StepIntoArc(
+                transitionChar,
+                nextOffset,
+                targetWord,
+                rootState,
+                matrixBuffer,
+                nextRow,
+                rowLength,
+                maxRows,
+                currentWord,
+                depth: 0,
+                in scratchpad,
+                pool,
+                maxNodesVisited,
+                ref nodesVisited,
+                cancellationToken);
+        }
     }
 
     private void TraverseFst(
@@ -159,32 +294,69 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
         }
 
         int nextDepth = depth + 1;
-        if (nextDepth >= maxRows)
+        if (nextDepth >= maxRows || arcCount == 0)
             return;
 
         Span<float> nextRow = matrixBuffer.Slice(nextDepth * rowLength, rowLength);
+        char preferredChar = depth < targetWord.Length ? targetWord[depth] : '\0';
+        int preferredArcIdx = -1;
+
+        if (preferredChar != '\0')
+        {
+            for (int i = 0; i < arcCount; i++)
+            {
+                reader.ReadForwardArc(arcsOffset, i, out char transitionChar, out int nextOffset);
+                if (transitionChar == preferredChar)
+                {
+                    preferredArcIdx = i;
+                    if (nextOffset >= 0)
+                    {
+                        StepIntoArc(
+                            transitionChar,
+                            nextOffset,
+                            targetWord,
+                            currentState,
+                            matrixBuffer,
+                            nextRow,
+                            rowLength,
+                            maxRows,
+                            currentWord,
+                            depth,
+                            in scratchpad,
+                            pool,
+                            maxNodesVisited,
+                            ref nodesVisited,
+                            cancellationToken);
+                    }
+
+                    break;
+                }
+            }
+        }
 
         for (int i = 0; i < arcCount; i++)
         {
             if (nodesVisited >= maxNodesVisited)
                 return;
 
+            if (i == preferredArcIdx)
+                continue;
+
             reader.ReadForwardArc(arcsOffset, i, out char transitionChar, out int nextOffset);
             if (nextOffset < 0)
                 continue;
 
-            DamerauLevenshteinState nextState = currentState.Step(transitionChar, targetWord, nextRow, in scratchpad);
-            currentWord[depth] = transitionChar;
-
-            TraverseFst(
+            StepIntoArc(
+                transitionChar,
                 nextOffset,
                 targetWord,
-                nextState,
+                currentState,
                 matrixBuffer,
+                nextRow,
                 rowLength,
                 maxRows,
                 currentWord,
-                nextDepth,
+                depth,
                 in scratchpad,
                 pool,
                 maxNodesVisited,
@@ -194,6 +366,55 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
             if (pool.IsFull && !currentState.CanMatch(ComputeActiveDistanceBound(pool)))
                 return;
         }
+    }
+
+    private void StepIntoArc(
+        char transitionChar,
+        int nextOffset,
+        ReadOnlySpan<char> targetWord,
+        DamerauLevenshteinState currentState,
+        Span<float> matrixBuffer,
+        Span<float> nextRow,
+        int rowLength,
+        int maxRows,
+        Span<char> currentWord,
+        int depth,
+        in MatcherScratchpad scratchpad,
+        CandidatePool pool,
+        int maxNodesVisited,
+        ref int nodesVisited,
+        CancellationToken cancellationToken)
+    {
+        DamerauLevenshteinState nextState = currentState.Step(transitionChar, targetWord, nextRow, in scratchpad);
+        currentWord[depth] = transitionChar;
+
+        TraverseFst(
+            nextOffset,
+            targetWord,
+            nextState,
+            matrixBuffer,
+            rowLength,
+            maxRows,
+            currentWord,
+            depth + 1,
+            in scratchpad,
+            pool,
+            maxNodesVisited,
+            ref nodesVisited,
+            cancellationToken);
+    }
+
+    private bool IsPhase1RootCandidate(char candidateFirstChar, ReadOnlySpan<char> targetWord)
+    {
+        char typedFirst = targetWord[0];
+        if (candidateFirstChar == typedFirst)
+            return true;
+
+        if (targetWord.Length >= 2 && candidateFirstChar == targetWord[1])
+            return true;
+
+        return _penaltyMatrix.IsPhysicalNeighbor(typedFirst, candidateFirstChar) ||
+               _penaltyMatrix.GetSubstitutionCost(typedFirst, candidateFirstChar) <= 0.40f;
     }
 
     private float ComputeActiveDistanceBound(CandidatePool pool) =>
@@ -254,8 +475,24 @@ public sealed class ThreadSafeFuzzyMatcher<TTag> where TTag : MorphologicalTag
             WorstScore = initialMaxDistance;
         }
 
+        public int Count => _count;
         public float WorstScore { get; private set; }
         public bool IsFull => _count >= _capacity;
+
+        public float BestEditDistance
+        {
+            get
+            {
+                float best = float.PositiveInfinity;
+                for (int i = 0; i < _count; i++)
+                {
+                    if (_items[i].EditDistance < best)
+                        best = _items[i].EditDistance;
+                }
+
+                return best;
+            }
+        }
 
         public void TryAdd(CorrectionCandidate<TTag> candidate)
         {

@@ -1,10 +1,10 @@
 {
   "weights": {
-    "alphaEdit": 1.00,
+    "alphaEdit": 1.05,
     "alphaTrajectory": 0.25,
     "alphaLexicalFeature": 0.35,
-    "alphaUnigram": 0.85,
-    "alphaBigram": 0.85,
+    "alphaUnigram": 0.62,
+    "alphaBigram": 0.95,
     "alphaTrigram": 1.25,
     "alphaMorphology": 0.90,
     "alphaSession": 0.80,
@@ -23,7 +23,7 @@
   "edgeNoiseDeletionCost": 0.24,
   "fuzzyMaxResults": 5,
   "fuzzyMaxInitialDistance": 2.0,
-  "fuzzyMaxNodesVisited": 20000,
+  "fuzzyMaxNodesVisited": 24000,
   "enableDeepFuzzyByDefault": true,
   "homoglyphDirectEditCost": 0.05,
   "homoglyphDirectConfidence": 0.95,

@@ -39,15 +39,15 @@ public sealed class UkrainianSpellCheckerOptions
 /// <summary>
 /// Unified 6-tier Ukrainian spell-checker orchestrating Tier-0 signal fingerprinting,
 /// Tier-1 deterministic fast-paths (RLE + Chaining, Anagram + Kendall-Tau, Keyboard Shift, Syllable Stutter),
-/// Tier-2 kinematics-weighted SymSpell + Ukrainian orthographic heuristics,
-/// Tier-3 2D Viterbi word &amp; anchored typo-split segmentation + Deep Fuzzy fallback,
+/// Tier-2 kinematics-weighted SymSpell + FST Subsequence Omission Solver + Ukrainian orthographic heuristics,
+/// Tier-3 2D Viterbi word &amp; anchored typo-split segmentation + Two-Phase Deep Fuzzy fallback,
 /// Tier-4 calibrated 9-feature Log-Linear ranking + graceful abstention gate (TYP-M11),
 /// and Tier-5 Dual-Gate Real-Word contextual error detection (TYP-I01..I19).
 /// </summary>
 public sealed class UkrainianSpellChecker : ISpellChecker
 {
     private static readonly FrozenSet<char> _allowedSingleCharUkWords =
-        new HashSet<char> { 'в', 'у', 'з', 'і', 'й', 'а', 'о', 'я', 'є' }.ToFrozenSet();
+        new HashSet<char> { 'в', 'у', 'з', 'і', 'й', 'а', 'о', 'я', 'є', 'ж', 'б' }.ToFrozenSet();
 
     private static readonly FrozenSet<char> _bottomRowSpaceConfusables =
         new HashSet<char> { 'с', 'м', 'и', 'т', 'ь', 'б' }.ToFrozenSet();
@@ -66,6 +66,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
     private readonly AnagramCandidateResolver<UkMorphologyTag> _anagramResolver;
     private readonly KeyboardShiftResolver<UkMorphologyTag> _keyboardShiftResolver;
     private readonly SyllableStutterResolver<UkMorphologyTag> _syllableResolver;
+    private readonly OmissionCandidateResolver<UkMorphologyTag>? _omissionResolver;
     private readonly ViterbiWordSegmenter<UkMorphologyTag> _viterbiSegmenter;
     private readonly RealWordContextualDetector<UkMorphologyTag>? _realWordDetector;
     private readonly BoundedLookupCache<SpellCandidateCacheKey, CorrectionCandidate<UkMorphologyTag>[]> _candidateCache;
@@ -109,6 +110,9 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             lexicon);
         _keyboardShiftResolver = new KeyboardShiftResolver<UkMorphologyTag>(lexicon, symSpell.PenaltyMatrix);
         _syllableResolver = new SyllableStutterResolver<UkMorphologyTag>(lexicon);
+        _omissionResolver = lexicon.BaseFstLexicon is { } baseFst
+            ? new OmissionCandidateResolver<UkMorphologyTag>(baseFst, symSpell.PenaltyMatrix)
+            : null;
         _viterbiSegmenter = new ViterbiWordSegmenter<UkMorphologyTag>(
             lexicon,
             ngramModel ?? NgramLanguageModel.Empty(LanguageCode.UkUa),
@@ -116,7 +120,8 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             _allowedSingleCharUkWords,
             _bottomRowSpaceConfusables,
             morphScorer,
-            fuzzyMatcher);
+            fuzzyMatcher,
+            _omissionResolver);
         _realWordDetector = realWordDetector;
         _candidateCache = new BoundedLookupCache<SpellCandidateCacheKey, CorrectionCandidate<UkMorphologyTag>[]>(
             Math.Max(128, _options.CandidateCacheCapacityPerGeneration));
@@ -184,8 +189,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             bool isKnownInLexicon = CheckStandardLexiconMembership(
                 token,
                 normalizedForLookup,
-                morphLayer,
-                out bool isOnlyBadEntry);
+                morphLayer);
 
             if (isKnownInLexicon)
             {
@@ -201,7 +205,6 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             if (!checkSpellingError && !checkUnknownWord)
                 continue;
 
-            // Homoglyph mixing strictly requires BOTH Cyrillic and Latin scripts in the same token (never pure Latin like iPhone/macOS/px!)
             bool hasHomoglyphs = token.HasTrait(TokenTraits.ContainsCyrillic) &&
                                  token.HasTrait(TokenTraits.ContainsLatin) &&
                                  ContainsMappedLatinHomoglyph(token.Text);
@@ -229,9 +232,6 @@ public sealed class UkrainianSpellChecker : ISpellChecker
                 singleWordCandidates,
                 context.CancellationToken);
 
-            if (isOnlyBadEntry && mergedCandidates.Count > 0)
-                mergedCandidates = ExcludeExactSelfAndAllBad(mergedCandidates, searchTarget);
-
             IReadOnlyList<ScoredCandidate<UkMorphologyTag>> rankedCandidates;
             using (context.Telemetry.Measure("SpellCheck.ContextRanking"))
                 rankedCandidates = _ranker.Rank(document, token, mergedCandidates, context.CancellationToken);
@@ -258,22 +258,12 @@ public sealed class UkrainianSpellChecker : ISpellChecker
     private bool CheckStandardLexiconMembership(
         Token token,
         string normalizedForLookup,
-        IMorphologyLayer? morphLayer,
-        out bool isOnlyBadEntry)
+        IMorphologyLayer? morphLayer)
     {
-        isOnlyBadEntry = false;
+        if (_lexicon.Contains(normalizedForLookup.AsSpan()))
+            return true;
 
-        bool foundInLexicon = _lexicon.TryGetFrequencyAndTags(normalizedForLookup.AsSpan(), out _, out UkMorphologyTag[] tags);
-        if (!foundInLexicon)
-            return morphLayer is not null && morphLayer.IsKnownWord(token.DocumentIndex);
-
-        if (IsAllBadTags(tags))
-        {
-            isOnlyBadEntry = true;
-            return false;
-        }
-
-        return true;
+        return morphLayer is not null && morphLayer.IsKnownWord(token.DocumentIndex);
     }
 
     private bool[] ComputeRussianProseSentenceMask(AnalyzedDocument document)
@@ -303,7 +293,7 @@ public sealed class UkrainianSpellChecker : ISpellChecker
                 }
             }
 
-            if (ruSignals >= 3 && (ruSignals * 2) >= totalWords)
+            if ((ruSignals >= 3 && (ruSignals * 2) >= totalWords) || (ruSignals >= 2 && totalWords <= 4))
                 mask[s] = true;
         }
 
@@ -383,24 +373,32 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         if (request.CacheKey.SearchTarget.Length >= 5)
             CollectTierOneAnagrams(in request);
 
+        // Tier 1C: Whole-Word & Single-Hand Keyboard Shift Probe (always O(L), runs before SymSpell!)
+        if (request.CacheKey.SearchTarget.Length >= 4)
+            CollectTierOneKeyboardShifts(in request);
+
         // Tier 1D: Intra-Word Syllable Dittography, Suffix Stutter & Bigram Haplography
         if (request.CacheKey.SearchTarget.Length >= 4)
             CollectTierOneSyllableStutters(in request);
 
-        // Tier 2: Ukrainian Orthographic Heuristics
+        // Tier 2A: Ukrainian Orthographic Heuristics
         CollectLinguisticHeuristics(request.CacheKey.SearchTarget, request.Scratch, request.Context, basePenalty: 0f);
 
-        // Tier 2: Kinematics-Weighted SymSpell 1-Edit (+ Fat-Finger Pair Pruner)
+        // Tier 2B: Kinematics-Weighted SymSpell 1-Edit (+ Fat-Finger Pair Pruner)
         float bestSingleEditCost = ComputeBestSingleWordEditCost(candidateMap);
         if (candidateMap.Count < _options.MinCandidatesBeforeSymSpell || bestSingleEditCost > 0.35f)
             CollectSymSpellOneEdit(in request);
 
-        // Tier 1C: Whole-Word & Single-Hand Keyboard Shift Probe
+        // Tier 2C: FST Subsequence Omission Solver (1..3 omitted letters + optional 1 tight phonetic/neighbor sub)
         bestSingleEditCost = ComputeBestSingleWordEditCost(candidateMap);
-        if (bestSingleEditCost > _options.DeepFuzzyTriggerEditCost && request.CacheKey.SearchTarget.Length >= 4)
-            CollectTierOneKeyboardShifts(in request);
+        if (_omissionResolver is not null &&
+            !request.Signal.HasSignal(TypoSignalFlags.HasElongationRun3Plus) &&
+            bestSingleEditCost > 0.35f)
+        {
+            CollectTierTwoOmissions(in request);
+        }
 
-        // Tier 3B: Deep Fuzzy Automaton Fallback (skip on long >= 9-char words that already segment cleanly via Viterbi)
+        // Tier 3B: Two-Phase Root-Anchored Deep Fuzzy Automaton Fallback
         bestSingleEditCost = ComputeBestSingleWordEditCost(candidateMap);
         if (request.CacheKey.DeepFuzzyEnabled &&
             bestSingleEditCost > _options.DeepFuzzyTriggerEditCost &&
@@ -433,7 +431,6 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         (ulong prevHash, ulong nextHash) = ResolveNeighborHashes(document, token);
         TypoSignalProfile signal = _signalClassifier.Classify(searchTarget.AsSpan(), TokenTraits.None);
 
-        // Handle chained RLE -> Split ("Таааакдобре" -> skeleton "такдобре" -> "так добре") with real sentence context
         if (signal.HasSignal(TypoSignalFlags.HasElongationRun3Plus))
         {
             RleResolutionResult<UkMorphologyTag> rle = _rleResolver.Resolve(searchTarget.AsSpan());
@@ -468,17 +465,18 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         }
 
         float bestSingleCost = ComputeBestSingleWordEditCost(singleWordCandidates);
-
-        // Guard: When a clean <= 0.35 single-word fix already exists (e.g. transposition, double-strike, cross-OS diacritic),
-        // restrict Viterbi to at most 2 words to prevent noisy 3-word fragmentations ("При в ті", "З ат те", "ні коли є").
         int maxSegments = bestSingleCost <= 0.35f ? 2 : 3;
         var segContext = new SegmentationContext(prevHash, nextHash, maxSegments);
         var splitBuffer = new List<CorrectionCandidate<UkMorphologyTag>>(4);
 
         _viterbiSegmenter.CollectExactSegmentations(searchTarget.AsSpan(), segContext, splitBuffer);
 
-        // TYP-H05 / TYP-H06: Anchored Split + Typo when no low-cost single-word or exact split exists
-        if (splitBuffer.Count == 0 && bestSingleCost > 0.85f && searchTarget.Length >= 7)
+        // Run anchored split+typo recovery whenever no low-cost single word exists and exact splits are absent or weak (e.g., 3-segment fragmentation)
+        bool shouldTryAnchoredSplit = bestSingleCost > 0.70f &&
+                                      searchTarget.Length >= 7 &&
+                                      (splitBuffer.Count == 0 || !HasStrongTwoPartSplit(splitBuffer));
+
+        if (shouldTryAnchoredSplit)
             _viterbiSegmenter.CollectAnchoredTypoSplits(searchTarget.AsSpan(), splitBuffer, cancellationToken);
 
         if (splitBuffer.Count == 0)
@@ -490,6 +488,17 @@ public sealed class UkrainianSpellChecker : ISpellChecker
         return combined;
     }
 
+    private static bool HasStrongTwoPartSplit(List<CorrectionCandidate<UkMorphologyTag>> splits)
+    {
+        for (int i = 0; i < splits.Count; i++)
+        {
+            if (splits[i].EditDistance <= 0.60f)
+                return true;
+        }
+
+        return false;
+    }
+
     private void CollectTierOneElongation(in CandidateCollectionRequest request)
     {
         using (request.Context.Telemetry.Measure("SpellCheck.Tier1.RleElongation"))
@@ -498,7 +507,6 @@ public sealed class UkrainianSpellChecker : ISpellChecker
             for (int i = 0; i < rleResult.DirectMatches.Count; i++)
                 MergeCandidate(request.Scratch.CandidateMap, rleResult.DirectMatches[i]);
 
-            // Chain TYP-H02/H03: always probe run-2-preserving skeleton ("людии" -> "людини", "зааз" -> "зараз")
             if (rleResult.PreserveDoubleSkeleton is not null)
                 CollectChainedElongationSingleWordRecovery(rleResult.PreserveDoubleSkeleton, in request);
 
@@ -531,6 +539,26 @@ public sealed class UkrainianSpellChecker : ISpellChecker
                 hit.Tagsets,
                 Math.Max(hit.HeuristicConfidence, 0.72f),
                 "RleChain.SymSpell"));
+        }
+
+        if (_omissionResolver is not null)
+        {
+            List<CorrectionCandidate<UkMorphologyTag>> buffer = request.Scratch.ResolverBuffer;
+            buffer.Clear();
+            _omissionResolver.CollectCandidates(skeleton.AsSpan(), buffer, ct);
+
+            for (int i = 0; i < buffer.Count; i++)
+            {
+                CorrectionCandidate<UkMorphologyTag> hit = buffer[i];
+                MergeCandidate(candidateMap, new CorrectionCandidate<UkMorphologyTag>(
+                    hit.Word,
+                    hit.EditDistance + rleChainCost,
+                    hit.Frequency,
+                    hit.BaseScore + rleChainCost,
+                    hit.Tagsets,
+                    Math.Max(hit.HeuristicConfidence, 0.72f),
+                    "RleChain.Omission"));
+            }
         }
     }
 
@@ -565,6 +593,22 @@ public sealed class UkrainianSpellChecker : ISpellChecker
 
         for (int i = 0; i < buffer.Count; i++)
             MergeCandidate(request.Scratch.CandidateMap, buffer[i]);
+    }
+
+    private void CollectTierTwoOmissions(in CandidateCollectionRequest request)
+    {
+        using (request.Context.Telemetry.Measure("SpellCheck.Tier2.OmissionFst"))
+        {
+            List<CorrectionCandidate<UkMorphologyTag>> buffer = request.Scratch.ResolverBuffer;
+            buffer.Clear();
+            _omissionResolver!.CollectCandidates(
+                request.CacheKey.SearchTarget.AsSpan(),
+                buffer,
+                request.Context.CancellationToken);
+
+            for (int i = 0; i < buffer.Count; i++)
+                MergeCandidate(request.Scratch.CandidateMap, buffer[i]);
+        }
     }
 
     private void CollectLinguisticHeuristics(
@@ -628,26 +672,6 @@ public sealed class UkrainianSpellChecker : ISpellChecker
                 MergeCandidate(request.Scratch.CandidateMap, fuzzyCandidate);
             }
         }
-    }
-
-    private static IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> ExcludeExactSelfAndAllBad(
-        IReadOnlyList<CorrectionCandidate<UkMorphologyTag>> candidates,
-        string selfWord)
-    {
-        var filtered = new List<CorrectionCandidate<UkMorphologyTag>>(candidates.Count);
-        for (int i = 0; i < candidates.Count; i++)
-        {
-            CorrectionCandidate<UkMorphologyTag> c = candidates[i];
-            if (string.Equals(c.Word, selfWord, StringComparison.Ordinal))
-                continue;
-
-            if (c.Tagsets.Count > 0 && IsAllBadTags(c.Tagsets))
-                continue;
-
-            filtered.Add(c);
-        }
-
-        return filtered;
     }
 
     private static bool IsAllBadTags(IReadOnlyList<UkMorphologyTag> tags)

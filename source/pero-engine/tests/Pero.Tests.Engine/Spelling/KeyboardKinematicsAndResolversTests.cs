@@ -6,6 +6,7 @@ using Pero.Engine.Data.Anagrams;
 using Pero.Engine.Data.Fst;
 using Pero.Engine.Spelling.Candidates;
 using Pero.Engine.Spelling.Classification;
+using Pero.Engine.Spelling.Fuzzy;
 using Pero.Engine.Spelling.Kinematics;
 using Pero.Engine.Spelling.Penalty;
 using Pero.Engine.Spelling.Resolvers;
@@ -30,10 +31,8 @@ public sealed class KeyboardKinematicsAndResolversTests
         matrix.IsPhysicalNeighbor('и', 'м').Should().BeTrue();
         matrix.IsPhysicalNeighbor('ф', 'є').Should().BeFalse();
 
-        // Same-finger arc discount vs cross-hand penalty
         kin.IsSameFinger(matrix.GetCharIndex('к'), matrix.GetCharIndex('а')).Should().BeTrue();
 
-        // Shift maps: 'ф'(0.25,1) -> right -> 'і'(1.25,1) -> right -> 'в'(2.25,1)
         int fIdx = matrix.GetCharIndex('ф');
         int iIdx = matrix.GetCharIndex('і');
         int vIdx = matrix.GetCharIndex('в');
@@ -41,18 +40,15 @@ public sealed class KeyboardKinematicsAndResolversTests
         kin.GetShiftRight(iIdx).Should().Be(vIdx);
         kin.GetShiftLeft(vIdx).Should().Be(iIdx);
 
-        // Collinear glide path: 'ф'(0.25,1) -> 'і'(1.25,1) -> 'в'(2.25,1) lies directly on segment
         matrix.IsCollinearGlideArtifact('ф', 'і', 'в').Should().BeTrue();
         matrix.IsCollinearGlideArtifact('ф', 'я', 'в').Should().BeFalse();
 
-        // 2D trajectory MSD is strictly lower for nearby key than distant key
         float nearMsd = TrajectorySimilarityScorer.ComputeNormalizedMsd("прівіт".AsSpan(), "привіт".AsSpan(), matrix);
         float farMsd = TrajectorySimilarityScorer.ComputeNormalizedMsd("прєвіт".AsSpan(), "привіт".AsSpan(), matrix);
         nearMsd.Should().BeLessThan(farMsd);
 
-        // Cross-OS pair & mirror pair costs
         matrix.GetSubstitutionCost('ґ', '\'').Should().Be(0.14f);
-        matrix.GetSubstitutionCost('а', 'о').Should().BeLessThanOrEqualTo(0.45f);
+        matrix.GetSubstitutionCost('а', 'о').Should().BeLessThanOrEqualTo(0.48f);
     }
 
     [Fact]
@@ -101,7 +97,6 @@ public sealed class KeyboardKinematicsAndResolversTests
         RleResolutionResult<SyntheticMorphologyTag> geminate = resolver.Resolve("жииитттттяяя".AsSpan());
         geminate.DirectMatches.Should().ContainSingle().Which.Word.Should().Be("життя");
 
-        // Chained elongation + substitution ("привуууут" -> skeleton "привут")
         RleResolutionResult<SyntheticMorphologyTag> chained = resolver.Resolve("привуууут".AsSpan());
         chained.DirectMatches.Should().BeEmpty();
         chained.ChainedSkeleton.Should().Be("привут");
@@ -118,7 +113,6 @@ public sealed class KeyboardKinematicsAndResolversTests
             .Add("привіт", "привіт", new SyntheticMorphologyTag("intj"), 26)
             .Add("фівф", "фівф", new SyntheticMorphologyTag("noun"), 15);
 
-        // 1. Anagram & Kendall-Tau
         using MemoryStream anagramStream = new SyntheticAnagramStreamBuilder(LanguageCode.UkUa)
             .AddWords("систематизувати", "програмування")
             .BuildCompressedStream();
@@ -131,18 +125,15 @@ public sealed class KeyboardKinematicsAndResolversTests
         AnagramCandidateResolver<SyntheticMorphologyTag>.ComputeKendallTauInversions("сисетматизувати".AsSpan(), "систематизувати".AsSpan())
             .Should().Be(1);
 
-        // Near-anagram (1 extra char inside scrambled word, TYP-B07)
         anagramHits.Clear();
         anagramResolver.CollectCandidates("стисематизуввати".AsSpan(), anagramHits);
         anagramHits.Should().ContainSingle().Which.Word.Should().Be("систематизувати");
 
-        // 2. Keyboard Shift (TYP-A16: "іваі" shifted +1 right from "фівф")
         var shiftResolver = new KeyboardShiftResolver<SyntheticMorphologyTag>(lexicon, matrix);
         var shiftHits = new List<CorrectionCandidate<SyntheticMorphologyTag>>();
         shiftResolver.CollectCandidates("іваі".AsSpan(), shiftHits);
         shiftHits.Should().Contain(c => c.Word == "фівф");
 
-        // 3. Syllable Stutter (Dittography & Suffix-Stutter)
         var stutterResolver = new SyllableStutterResolver<SyntheticMorphologyTag>(lexicon);
         var stutterHits = new List<CorrectionCandidate<SyntheticMorphologyTag>>();
         stutterResolver.CollectCandidates("систематитизувати".AsSpan(), stutterHits);
@@ -152,13 +143,55 @@ public sealed class KeyboardKinematicsAndResolversTests
         stutterResolver.CollectCandidates("програмуваннявання".AsSpan(), stutterHits);
         stutterHits.Should().Contain(c => c.Word == "програмування");
 
-        // 4. Kinematics SymSpell: Cross-hand transposition vs same-hand & Fat-Finger Pair Pruner
         var symSpell = new VirtualSymSpellEngine<SyntheticMorphologyTag>(lexicon, matrix);
         IReadOnlyList<CorrectionCandidate<SyntheticMorphologyTag>> crossHand = symSpell.GetCandidates("валіадції");
         crossHand.Should().ContainSingle().Which.EditDistance.Should().BeApproximately(0.28f, 1e-4f);
 
         IReadOnlyList<CorrectionCandidate<SyntheticMorphologyTag>> pruned = symSpell.GetFatFingerPrunedCandidates("смистемватизувати");
         pruned.Should().ContainSingle().Which.Word.Should().Be("систематизувати");
+    }
+
+    [Fact]
+    public void OmissionCandidateResolver_AndTwoPhaseFuzzyMatcher_RecoverMultiOmissionsAndOmissionPlusPhoneticSub()
+    {
+        SafePenaltyMatrix matrix = BuildUkKinematicsMatrix();
+        using MemoryStream stream = new SyntheticFstStreamBuilder(LanguageCode.UkUa)
+            .AddEntry("вони", "вони", new SyntheticMorphologyTag("pron"), 31)
+            .AddEntry("вови", "вова", new SyntheticMorphologyTag("noun"), 25)
+            .AddEntry("вивід", "вивід", new SyntheticMorphologyTag("noun"), 25)
+            .AddEntry("привіт", "привіт", new SyntheticMorphologyTag("intj"), 26)
+            .AddEntry("університет", "університет", new SyntheticMorphologyTag("noun"), 24)
+            .AddEntry("поміщалося", "поміщатися", new SyntheticMorphologyTag("verb"), 20)
+            .AddEntry("життя", "життя", new SyntheticMorphologyTag("noun"), 28)
+            .BuildCompressedStream();
+
+        FstMorphologicalLexicon<SyntheticMorphologyTag> lexicon =
+            FstMorphologicalLexicon.Load(stream, new SyntheticMorphologyDecoder(), LanguageCode.UkUa).AssertSuccess();
+
+        var omissionResolver = new OmissionCandidateResolver<SyntheticMorphologyTag>(lexicon, matrix);
+        var hits = new List<CorrectionCandidate<SyntheticMorphologyTag>>();
+
+        // Pure multi-omission ("унврстет" -> "університет") & initial omission ("ніверситет" -> "університет")
+        omissionResolver.CollectCandidates("унврстет".AsSpan(), hits);
+        hits.Select(static c => c.Word).Should().Contain("університет");
+
+        hits.Clear();
+        omissionResolver.CollectCandidates("ніверситет".AsSpan(), hits);
+        hits.Select(static c => c.Word).Should().Contain("університет");
+
+        // Omission + phonetic substitution ("првит" -> "привіт")
+        hits.Clear();
+        omissionResolver.CollectCandidates("првит".AsSpan(), hits);
+        hits.Select(static c => c.Word).Should().Contain("привіт");
+
+        // Two-Phase Anchor-First FuzzyMatcher must never let 'в' subtrees starve 'п'
+        var fuzzy = new ThreadSafeFuzzyMatcher<SyntheticMorphologyTag>(
+            lexicon,
+            matrix,
+            new FuzzySearchOptions(maxResults: 5, maxInitialDistance: 2.0f, maxNodesVisited: 500));
+
+        fuzzy.Suggest("првит").Select(static c => c.Word).Should().Contain("привіт");
+        fuzzy.Suggest("помащілося").Select(static c => c.Word).Should().Contain("поміщалося");
     }
 
     [Fact]
@@ -234,7 +267,10 @@ public sealed class KeyboardKinematicsAndResolversTests
             KeyGeometries = geometries,
             CrossOsDiacriticPairs = [('ґ', '\''), ('і', 'ї'), ('е', 'є'), ('г', 'ґ')],
             PhoneticPairs = [('е', 'и'), ('і', 'и')],
-            Vowels = new HashSet<char> { 'а', 'е', 'є', 'и', 'і', 'ї', 'о', 'у', 'ю', 'я' }
+            Vowels = new HashSet<char> { 'а', 'е', 'є', 'и', 'і', 'ї', 'о', 'у', 'ю', 'я' },
+            NonNeighborSubstitutionPenalty = 0.16f,
+            VowelInsertionCost = 0.42f,
+            ConsonantInsertionCost = 0.52f
         }).AssertSuccess();
     }
 }

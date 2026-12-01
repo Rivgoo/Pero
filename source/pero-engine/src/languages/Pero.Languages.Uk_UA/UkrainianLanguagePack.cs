@@ -250,7 +250,13 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         [
             new EncodingAndMarkupArtifactAnalyzer(compositeLexicon, assets.Artifacts),
             new OcrAndLayoutArtifactAnalyzer(compositeLexicon, assets.Artifacts, symSpell, assets.NgramModel),
-            new WordBoundaryAndSpacingAnalyzer(compositeLexicon, assets.BrandExceptions, assets.NgramModel, symSpell, assets.RealWordRules),
+            new WordBoundaryAndSpacingAnalyzer(
+                compositeLexicon,
+                assets.BrandExceptions,
+                assets.NgramModel,
+                symSpell,
+                assets.RealWordRules,
+                assets.Artifacts),
             new StructuralIntegrityAnalyzer(),
             new DuplicationAnalyzer(assets.Reduplications),
             new NumberAndUnitAnalyzer(compositeLexicon, assets.NumbersUnits, assets.Segmentation),
