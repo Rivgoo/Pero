@@ -25,7 +25,7 @@ public sealed class MorphologyStage : IPipelineStage
         if (execCtx?.SentenceScopeMask is not null)
             context.Document.Annotations.SetLayer(execCtx.SentenceScopeMask);
 
-        _enricher.Enrich(context.Document, context.UserLexicon, context.CancellationToken);
+        _enricher.Enrich(context.Document, context.UserLexicon, context.Telemetry, context.CancellationToken);
 
         if (execCtx?.ExternalSessionVocabulary is not null &&
             context.Document.Annotations.TryGetLayer<ISessionVocabularyLayer>(out ISessionVocabularyLayer? localLayer))

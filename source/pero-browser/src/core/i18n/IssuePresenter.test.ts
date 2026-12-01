@@ -38,6 +38,33 @@ describe('IssuePresenter', () => {
     expect(hydrated.hydratedFixes.map((f) => f.label)).toEqual(['Привіт', 'Привів']);
   });
 
+  it('hydrates UMIAS grammar agreement diagnostics with governor, word, and suggestion arguments', () => {
+    const diagnostic: Diagnostic = {
+      ruleId: 'UK_UA_GRAMMAR_PREPOSITION_CASE',
+      category: 'Grammar',
+      severity: 'Warning',
+      span: { start: 16, length: 5 },
+      originalText: 'книга',
+      messageArgs: { governor: 'без', word: 'книга', suggestion: 'книги' },
+      confidence: 0.92,
+      fixes: [
+        {
+          kind: 'Replace',
+          edits: [{ span: { start: 16, length: 5 }, replacementText: 'книги' }],
+          confidence: 0.92
+        }
+      ]
+    };
+
+    const hydrated = IssuePresenter.hydrate(diagnostic);
+
+    expect(hydrated.title).toBe('Відмінок після прийменника');
+    expect(hydrated.description).toContain('«без»');
+    expect(hydrated.description).toContain('«книга»');
+    expect(hydrated.description).toContain('«книги»');
+    expect(hydrated.channel).toBe('grammar');
+  });
+
   it('never renders invisible blank pills for whitespace-only replacements (Regression B-02)', () => {
     const multiSpace: Diagnostic = {
       ruleId: 'UK_UA_SPACING_MULTIPLE_SPACES',
@@ -143,8 +170,8 @@ describe('IssuePresenter', () => {
     expect(hydratedRange.hydratedFixes[0]?.secondaryHint).toBe('коротке тире');
   });
 
-  it('covers all 41 Ukrainian rules and falls back cleanly on unknown rule IDs', () => {
-    expect(Object.keys(ukLocale.rules).length).toBe(41);
+  it('covers all 55 Ukrainian rules and falls back cleanly on unknown rule IDs', () => {
+    expect(Object.keys(ukLocale.rules).length).toBe(55);
 
     const unknown = IssuePresenter.hydrate({
       ruleId: 'FUTURE_RULE_X',

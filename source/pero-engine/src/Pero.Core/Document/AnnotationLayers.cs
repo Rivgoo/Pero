@@ -23,6 +23,49 @@ public interface IMorphologyLayer : IAnnotationLayer
 }
 
 /// <summary>
+/// Language-agnostic immutable descriptor of a shallow syntactic constituent span within a sentence.
+/// </summary>
+public readonly record struct SyntacticConstituentSpan
+{
+    public SyntacticConstituentSpan(
+        string kind,
+        int sentenceIndex,
+        int startTokenDocumentIndex,
+        int endTokenDocumentIndex,
+        int headTokenDocumentIndex,
+        bool hasAgreementConflict)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
+        ArgumentOutOfRangeException.ThrowIfNegative(sentenceIndex);
+        ArgumentOutOfRangeException.ThrowIfNegative(startTokenDocumentIndex);
+        ArgumentOutOfRangeException.ThrowIfLessThan(endTokenDocumentIndex, startTokenDocumentIndex);
+
+        Kind = kind;
+        SentenceIndex = sentenceIndex;
+        StartTokenDocumentIndex = startTokenDocumentIndex;
+        EndTokenDocumentIndex = endTokenDocumentIndex;
+        HeadTokenDocumentIndex = headTokenDocumentIndex;
+        HasAgreementConflict = hasAgreementConflict;
+    }
+
+    public string Kind { get; }
+    public int SentenceIndex { get; }
+    public int StartTokenDocumentIndex { get; }
+    public int EndTokenDocumentIndex { get; }
+    public int HeadTokenDocumentIndex { get; }
+    public bool HasAgreementConflict { get; }
+}
+
+/// <summary>
+/// Exposes read-only shallow syntactic constituent spans detected during morphological enrichment
+/// without leaking language-specific grammatical models into <c>Pero.Core</c>.
+/// </summary>
+public interface ISyntacticChunkLayer : IAnnotationLayer
+{
+    IReadOnlyList<SyntacticConstituentSpan> GetSentenceConstituents(int sentenceIndex);
+}
+
+/// <summary>
 /// Records protected non-prose fragments detected during pre-tokenization.
 /// </summary>
 public interface IProtectedSpanLayer : IAnnotationLayer

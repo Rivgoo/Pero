@@ -9,9 +9,9 @@ namespace Pero.Tests.Languages.Uk_UA.Configuration;
 public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
 {
     [Fact]
-    public void AllRules_Contain50UniqueDescriptors_AndMatchInitializedEngineMetadata()
+    public void AllRules_Contain55UniqueDescriptors_AndMatchInitializedEngineMetadata()
     {
-        UkrainianRuleCatalog.AllRules.Should().HaveCount(50);
+        UkrainianRuleCatalog.AllRules.Should().HaveCount(55);
         UkrainianRuleCatalog.AllRules.Select(static r => r.Id).Should().OnlyHaveUniqueItems();
         UkrainianRuleCatalog.AllRules.Should().AllSatisfy(static r =>
         {
@@ -36,7 +36,12 @@ public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
         int gluedWords = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingGluedWordsId).ArbitrationPriority;
         int shiftedSpace = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpacingShiftedBoundaryId).ArbitrationPriority;
         int phraseDup = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.DuplicationPhraseId).ArbitrationPriority;
+        int prepCase = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.GrammarPrepositionCaseId).ArbitrationPriority;
+        int adjNoun = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.GrammarAdjNounAgreementId).ArbitrationPriority;
+        int numAgree = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.GrammarNumeralAgreementId).ArbitrationPriority;
+        int subjVerb = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.GrammarSubjectVerbAgreementId).ArbitrationPriority;
         int realWord = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingRealWordId).ArbitrationPriority;
+        int modalInf = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.GrammarInfinitiveGovernmentId).ArbitrationPriority;
         int spellingError = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingErrorId).ArbitrationPriority;
         int unknownWord = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingUnknownWordId).ArbitrationPriority;
         int spaceBefore = UkrainianRuleCatalog.Get(UkrainianRuleCatalog.PunctSpaceBeforeId).ArbitrationPriority;
@@ -50,8 +55,13 @@ public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
         camelCase.Should().BeGreaterThan(gluedWords);
         gluedWords.Should().BeGreaterThan(shiftedSpace);
         shiftedSpace.Should().BeGreaterThan(phraseDup);
-        phraseDup.Should().BeGreaterThan(realWord);
-        realWord.Should().BeGreaterThan(spellingError);
+        phraseDup.Should().BeGreaterThan(prepCase);
+        prepCase.Should().BeGreaterThan(adjNoun);
+        adjNoun.Should().BeGreaterThan(numAgree);
+        numAgree.Should().BeGreaterThan(subjVerb);
+        subjVerb.Should().BeGreaterThan(realWord);
+        realWord.Should().BeGreaterThan(modalInf);
+        modalInf.Should().BeGreaterThan(spellingError);
         spellingError.Should().BeGreaterThan(unknownWord);
         unknownWord.Should().BeGreaterThan(spaceBefore);
         spaceBefore.Should().BeGreaterThan(mixedCase);
@@ -60,13 +70,14 @@ public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingErrorId).DefaultSeverity.Should().Be(DiagnosticSeverity.Error);
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingUnknownWordId).DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
         UkrainianRuleCatalog.Get(UkrainianRuleCatalog.SpellingRealWordId).DefaultSeverity.Should().Be(DiagnosticSeverity.Warning);
+        UkrainianRuleCatalog.Get(UkrainianRuleCatalog.GrammarPrepositionCaseId).Category.Should().Be(DiagnosticCategory.Grammar);
     }
 
     [Fact]
     public void RulesById_ContainsAllDeclaredIds()
     {
         IReadOnlyDictionary<RuleId, RuleDescriptor> byId = UkrainianRuleCatalog.RulesById;
-        byId.Should().HaveCount(50);
+        byId.Should().HaveCount(55);
         byId.ContainsKey(UkrainianRuleCatalog.NumWrongDashRangeId).Should().BeTrue();
         byId.ContainsKey(UkrainianRuleCatalog.StructuralUnmatchedCloseId).Should().BeTrue();
         byId.ContainsKey(UkrainianRuleCatalog.ArtifactMojibakeId).Should().BeTrue();
@@ -78,5 +89,10 @@ public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
         byId.ContainsKey(UkrainianRuleCatalog.SpellingRealWordId).Should().BeTrue();
         byId.ContainsKey(UkrainianRuleCatalog.PunctMalformedEllipsisId).Should().BeTrue();
         byId.ContainsKey(UkrainianRuleCatalog.PunctReversedOrMixedQuotesId).Should().BeTrue();
+        byId.ContainsKey(UkrainianRuleCatalog.GrammarPrepositionCaseId).Should().BeTrue();
+        byId.ContainsKey(UkrainianRuleCatalog.GrammarAdjNounAgreementId).Should().BeTrue();
+        byId.ContainsKey(UkrainianRuleCatalog.GrammarNumeralAgreementId).Should().BeTrue();
+        byId.ContainsKey(UkrainianRuleCatalog.GrammarSubjectVerbAgreementId).Should().BeTrue();
+        byId.ContainsKey(UkrainianRuleCatalog.GrammarInfinitiveGovernmentId).Should().BeTrue();
     }
 }

@@ -47,31 +47,41 @@ public sealed class UkrainianTypographicalPhase3To6SyntheticTests(UkrainianEngin
     }
 
     [Fact]
-    public void Analyze_RealWordSyntacticViolations_CatchImpossibleConstructionsWithoutFalsePositives()
+    public void Analyze_RealWordSyntacticViolations_CatchImpossibleConstructionsAndPrioritizeUmiasGrammarRules()
     {
-        (string Input, string Target, string Expected)[] cases =
+        (string Input, string Target, string Expected, RuleId ExpectedRule)[] cases =
         [
-            ("Вибач, але я на знаю відповіді.", "на", "не"),
-            ("Він море прийти завтра.", "море", "може"),
-            ("Він бачить мине щодня.", "мине", "мене"),
-            ("Сьогодні новий книга лежить на столі.", "новий", "нова"),
-            ("Він прийшов без книга.", "книга", "книги")
+            ("Вибач, але я на знаю відповіді.", "на", "не", UkrainianRuleCatalog.SpellingRealWordId),
+            ("Він море прийти завтра.", "море", "може", UkrainianRuleCatalog.SpellingRealWordId),
+            ("Він бачить мине щодня.", "мине", "мене", UkrainianRuleCatalog.SpellingRealWordId),
+            ("Сьогодні новий книга лежить на столі.", "новий", "нова", UkrainianRuleCatalog.GrammarAdjNounAgreementId),
+            ("Він прийшов без книга.", "книга", "книги", UkrainianRuleCatalog.GrammarPrepositionCaseId)
         ];
 
-        foreach ((string input, string target, string expected) in cases)
+        foreach ((string input, string target, string expected, RuleId expectedRule) in cases)
         {
             AnalysisReport report = fixture.Engine.Analyze(new AnalysisCommand(input, LanguageCode.UkUa)).AssertSuccess();
             DiagnosticVerifier.VerifyUniversalInvariants(input, report.Diagnostics);
 
-            Diagnostic? rw = report.Diagnostics.FirstOrDefault(d =>
-                d.RuleId == UkrainianRuleCatalog.SpellingRealWordId &&
+            Diagnostic? match = report.Diagnostics.FirstOrDefault(d =>
+                d.RuleId == expectedRule &&
                 string.Equals(d.OriginalText, target, StringComparison.Ordinal));
 
-            rw.Should().NotBeNull($"expected RealWord diagnostic on '{target}' in '{input}'");
-            rw!.Fixes[0].Edits[0].ReplacementText.Should().Be(expected);
+            match.Should().NotBeNull($"expected [{expectedRule}] diagnostic on '{target}' in '{input}'");
+            match!.Fixes[0].Edits[0].ReplacementText.Should().Be(expected);
         }
 
-        // Valid sentences with identical words must NOT trigger RealWord
+        // When Grammar category is disabled, RW-05/RW-06 cleanly fall back to SpellingRealWordId
+        var noGrammarProfile = new AnalysisProfile(disabledCategories: new HashSet<DiagnosticCategory> { DiagnosticCategory.Grammar });
+        AnalysisReport fallbackReport = fixture.Engine.Analyze(
+            new AnalysisCommand("Він прийшов без книга.", LanguageCode.UkUa, noGrammarProfile)).AssertSuccess();
+
+        fallbackReport.Diagnostics.Should().Contain(d =>
+            d.RuleId == UkrainianRuleCatalog.SpellingRealWordId &&
+            d.OriginalText == "книга" &&
+            d.Fixes[0].Edits[0].ReplacementText == "книги");
+
+        // Valid sentences with identical words must NOT trigger RealWord or Grammar false positives
         string[] validSentences =
         [
             "Книга лежить на столі.",
@@ -84,8 +94,8 @@ public sealed class UkrainianTypographicalPhase3To6SyntheticTests(UkrainianEngin
         {
             AnalysisReport cleanReport = fixture.Engine.Analyze(new AnalysisCommand(clean, LanguageCode.UkUa)).AssertSuccess();
             cleanReport.Diagnostics.Should().NotContain(
-                d => d.RuleId == UkrainianRuleCatalog.SpellingRealWordId,
-                $"clean sentence '{clean}' must never trigger false-positive RealWord diagnostic");
+                d => d.RuleId == UkrainianRuleCatalog.SpellingRealWordId || d.Category == DiagnosticCategory.Grammar,
+                $"clean sentence '{clean}' must never trigger false-positive RealWord or Grammar diagnostic");
         }
     }
 

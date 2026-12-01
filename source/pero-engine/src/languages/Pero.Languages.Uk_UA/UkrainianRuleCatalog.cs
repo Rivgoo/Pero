@@ -5,7 +5,7 @@ using Pero.Core.Identity;
 namespace Pero.Languages.Uk_UA;
 
 /// <summary>
-/// Single authoritative catalog of all 50 Ukrainian rule identifiers, categories, default severities,
+/// Single authoritative catalog of all 55 Ukrainian rule identifiers, categories, default severities,
 /// scopes, and sweep-line arbitration priorities.
 /// </summary>
 public static class UkrainianRuleCatalog
@@ -35,6 +35,12 @@ public static class UkrainianRuleCatalog
 
     public static readonly RuleId DuplicationPhraseId = new("UK_UA_DUPLICATION_PHRASE");
     public static readonly RuleId DuplicationWordId = new("UK_UA_DUPLICATION_WORD");
+
+    public static readonly RuleId GrammarPrepositionCaseId = new("UK_UA_GRAMMAR_PREPOSITION_CASE");
+    public static readonly RuleId GrammarAdjNounAgreementId = new("UK_UA_GRAMMAR_ADJ_NOUN_AGREEMENT");
+    public static readonly RuleId GrammarNumeralAgreementId = new("UK_UA_GRAMMAR_NUMERAL_AGREEMENT");
+    public static readonly RuleId GrammarSubjectVerbAgreementId = new("UK_UA_GRAMMAR_SUBJECT_VERB_AGREEMENT");
+    public static readonly RuleId GrammarInfinitiveGovernmentId = new("UK_UA_GRAMMAR_INFINITIVE_GOVERNMENT");
 
     public static readonly RuleId StructuralUnmatchedOpenId = new("UK_UA_STRUCTURAL_UNMATCHED_OPEN");
     public static readonly RuleId StructuralUnmatchedCloseId = new("UK_UA_STRUCTURAL_UNMATCHED_CLOSE");
@@ -94,9 +100,14 @@ public static class UkrainianRuleCatalog
         // Tier 3: Grammar, Duplication, Real-Word & Script-Specific Numerals (50-69)
         new(DuplicationPhraseId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 65),
         new(DuplicationWordId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 62),
+        new(GrammarPrepositionCaseId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 60),
+        new(GrammarAdjNounAgreementId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 59),
         new(NumWrongEndingId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 58),
+        new(GrammarNumeralAgreementId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 57),
         new(NumMissingHyphenEndingId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 56),
+        new(GrammarSubjectVerbAgreementId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 55),
         new(SpellingRealWordId, DiagnosticCategory.Spelling, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 54),
+        new(GrammarInfinitiveGovernmentId, DiagnosticCategory.Grammar, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 53),
         new(NumRomanCyrillicId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 52),
 
         // Tier 4: Core Spelling (35-49)

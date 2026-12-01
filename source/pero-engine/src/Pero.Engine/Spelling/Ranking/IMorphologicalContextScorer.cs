@@ -2,6 +2,7 @@ using Pero.Core.Document;
 using Pero.Core.Lexicon;
 using Pero.Core.Morphology;
 using Pero.Engine.Spelling.Candidates;
+using Pero.Engine.Spelling.Penalty;
 
 namespace Pero.Engine.Spelling.Ranking;
 
@@ -21,11 +22,37 @@ public interface IMorphologicalContextScorer<TTag> where TTag : MorphologicalTag
         Token targetToken,
         IMorphologyLayer? morphologyLayer);
 
+    /// <summary>
+    /// Document-aware context builder permitting scorers to consume richer annotation layers
+    /// (such as shallow syntactic constituent layers) while defaulting to <see cref="IMorphologyLayer"/>.
+    /// </summary>
+    IMorphologicalAgreementContext? BuildContext(
+        AnalyzedDocument document,
+        Sentence? sentence,
+        Token targetToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? morphologyLayer);
+        return BuildContext(sentence, targetToken, morphologyLayer);
+    }
+
     IReadOnlyList<CorrectionCandidate<TTag>> ExpandCandidates(
         IReadOnlyList<CorrectionCandidate<TTag>> initialCandidates,
         IMorphologicalAgreementContext context,
         IMorphologicalLexicon<TTag> lexicon) =>
         initialCandidates;
+
+    /// <summary>
+    /// Target-aware paradigm expansion enabling exact kinematics-weighted Damerau-Levenshtein
+    /// edit cost calibration against the user's typed token.
+    /// </summary>
+    IReadOnlyList<CorrectionCandidate<TTag>> ExpandCandidates(
+        ReadOnlySpan<char> typedNormalizedWord,
+        IReadOnlyList<CorrectionCandidate<TTag>> initialCandidates,
+        IMorphologicalAgreementContext context,
+        IMorphologicalLexicon<TTag> lexicon,
+        SafePenaltyMatrix? penaltyMatrix = null) =>
+        ExpandCandidates(initialCandidates, context, lexicon);
 
     float ScoreAgreement(
         CorrectionCandidate<TTag> candidate,

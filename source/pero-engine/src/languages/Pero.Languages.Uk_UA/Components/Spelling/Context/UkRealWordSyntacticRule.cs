@@ -14,6 +14,8 @@ namespace Pero.Languages.Uk_UA.Components.Spelling.Context;
 /// <summary>
 /// High-precision Gate-A Ukrainian closed-class syntactic impossibility detector (RW-01..RW-07)
 /// recovering valid-in-lexicon real-word errors (TYP-I02, I03, I06, I08, I17, I19, K08, K09).
+/// Consumes externalized pronoun and relative-adjective tables from <see cref="MorphologyAgreementProfile"/>
+/// when supplied, and serves as a fallback for RW-05/RW-06 if Grammar rules are disabled.
 /// </summary>
 public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorphologyTag>
 {
@@ -27,7 +29,7 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             "без", "для", "біля", "після", "проти", "серед", "навколо", "щодо"
         }.ToFrozenSet(StringComparer.Ordinal);
 
-    private static readonly FrozenSet<string> _ukrainianPronounForms =
+    private static readonly FrozenSet<string> _fallbackPronounForms =
         new HashSet<string>(StringComparer.Ordinal)
         {
             "я", "мене", "мені", "мною",
@@ -44,7 +46,7 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             "це", "те", "все", "усе", "цього", "цьому", "цим", "того", "тому", "тим"
         }.ToFrozenSet(StringComparer.Ordinal);
 
-    private static readonly FrozenSet<string> _relativePronominalAdjLemmas =
+    private static readonly FrozenSet<string> _fallbackRelativePronominalAdjLemmas =
         new HashSet<string>(StringComparer.Ordinal)
         {
             "який", "котрий", "чий", "такий", "цей", "той", "весь", "увесь", "сам", "інший"
@@ -52,14 +54,25 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
 
     private readonly RealWordRulesProfile _rulesProfile;
     private readonly ArtifactsProfile _artifactsProfile;
+    private readonly FrozenSet<string> _pronounForms;
+    private readonly FrozenSet<string> _relativePronominalAdjLemmas;
 
-    public UkRealWordSyntacticRule(RealWordRulesProfile rulesProfile, ArtifactsProfile artifactsProfile)
+    public UkRealWordSyntacticRule(
+        RealWordRulesProfile rulesProfile,
+        ArtifactsProfile artifactsProfile,
+        MorphologyAgreementProfile? agreementProfile = null)
     {
         ArgumentNullException.ThrowIfNull(rulesProfile);
         ArgumentNullException.ThrowIfNull(artifactsProfile);
 
         _rulesProfile = rulesProfile;
         _artifactsProfile = artifactsProfile;
+        _pronounForms = agreementProfile is { PronounForms.Count: > 0 }
+            ? agreementProfile.PronounForms
+            : _fallbackPronounForms;
+        _relativePronominalAdjLemmas = agreementProfile is { RelativePronominalAdjLemmas.Count: > 0 }
+            ? agreementProfile.RelativePronominalAdjLemmas
+            : _fallbackRelativePronominalAdjLemmas;
     }
 
     public void Evaluate(in RealWordRuleInput<UkMorphologyTag> input, ICollection<CorrectionCandidate<UkMorphologyTag>> destination)
@@ -109,7 +122,7 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             return;
         }
 
-        // RW-04: Finite Verb (incl. "-ть" verbs with secondary inf tags like "бачить") + "мине" -> "мене" (TYP-I19)
+        // RW-04: Finite Verb + "мине" -> "мене" (TYP-I19)
         if (string.Equals(word, "мине", StringComparison.Ordinal) &&
             input.PreviousSignificant is { Kind: TokenKind.Word } prevForMyne &&
             IsVerbWithFiniteForm(input.MorphologyLayer.GetCandidates(prevForMyne.DocumentIndex)))
@@ -128,7 +141,7 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             }
         }
 
-        // RW-05: Strict Genitive Preposition + non-Genitive Noun -> 1-edit Genitive paradigm form (TYP-I02, K08)
+        // RW-05: Strict Genitive Preposition + non-Genitive Noun fallback (superseded by UK_UA_GRAMMAR_PREPOSITION_CASE when Grammar is enabled)
         if (input.PreviousSignificant is { Kind: TokenKind.Word } prevPrep &&
             _strictGenitivePrepositions.Contains(prevPrep.NormalizedText))
         {
@@ -136,7 +149,7 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
                 return;
         }
 
-        // RW-06: Strictly Adjective + strictly Noun (excluding VESUM pronoun nouns!) with zero agreement -> 1-edit Adj (TYP-I03)
+        // RW-06: Strictly Adjective + strictly Noun fallback (superseded by UK_UA_GRAMMAR_ADJ_NOUN_AGREEMENT when Grammar is enabled)
         if (input.NextSignificant is { Kind: TokenKind.Word } nextNoun)
             TryFixAdjectiveNounAgreement(in input, word, nextNoun, destination);
     }
@@ -180,14 +193,14 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
         return false;
     }
 
-    private static void TryFixAdjectiveNounAgreement(
+    private void TryFixAdjectiveNounAgreement(
         in RealWordRuleInput<UkMorphologyTag> input,
         string word,
         Token nextNoun,
         ICollection<CorrectionCandidate<UkMorphologyTag>> destination)
     {
         string nextNounNorm = UkrainianWordNormalizer.NormalizeForLexicon(nextNoun.NormalizedText);
-        if (_ukrainianPronounForms.Contains(nextNounNorm))
+        if (_pronounForms.Contains(nextNounNorm))
             return;
 
         IReadOnlyList<MorphologicalEntry> adjEntries = input.MorphologyLayer.GetCandidates(input.TargetToken.DocumentIndex);
@@ -440,7 +453,7 @@ public sealed class UkRealWordSyntacticRule : IRealWordSyntacticRule<UkMorpholog
             if (entries[i].Tag is not UkMorphologyTag { PartOfSpeech: PartOfSpeech.Noun } tag)
                 return false;
 
-            if (tag.Case == GrammarCase.Nominative || tag.Case == GrammarCase.Accusative || tag.Case == GrammarCase.Locative)
+            if (tag.Case is GrammarCase.Nominative or GrammarCase.Accusative or GrammarCase.Locative)
                 return false;
 
             if (tag.Case == requiredCase)

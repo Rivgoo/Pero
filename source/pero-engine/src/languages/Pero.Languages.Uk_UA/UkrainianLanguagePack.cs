@@ -32,6 +32,7 @@ using Pero.Engine.Structure.Rules;
 using Pero.Languages.Uk_UA.Components;
 using Pero.Languages.Uk_UA.Components.Disambiguation;
 using Pero.Languages.Uk_UA.Components.Lexing;
+using Pero.Languages.Uk_UA.Components.Morphosyntax;
 using Pero.Languages.Uk_UA.Components.Segmentation.Rules;
 using Pero.Languages.Uk_UA.Components.Spelling;
 using Pero.Languages.Uk_UA.Components.Spelling.Context;
@@ -49,9 +50,9 @@ namespace Pero.Languages.Uk_UA;
 
 /// <summary>
 /// Self-contained Ukrainian (<c>uk-UA</c>) Bounded Context assembling all externalized JSON profiles,
-/// compiled FST lexicon, N-gram model, optional Anagram signature index, disambiguation rules,
-/// 6-tier kinematics-weighted spell-checker, Tier-5 real-word detector, and 8 analyzers into
-/// a reusable thread-safe <see cref="ILanguageRuntime"/>.
+/// compiled FST lexicon, N-gram model, optional Anagram signature index, shallow phrase chunker,
+/// bidirectional AC-3 disambiguator, inflectional repair engine, 6-tier kinematics-weighted
+/// spell-checker, Tier-5 real-word detector, and 9 analyzers into a thread-safe <see cref="ILanguageRuntime"/>.
 /// </summary>
 public sealed class UkrainianLanguagePack : ILanguagePack
 {
@@ -132,6 +133,10 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             new AdjectiveNounAgreementDisambiguationRule()
         };
 
+        var shallowChunker = new UkrainianShallowChunker(assets.MorphologyAgreement, assets.Segmentation);
+        var ac3Disambiguator = new Ac3MorphologicalDisambiguator(assets.MorphologyAgreement, compositeLexicon);
+        var repairEngine = new InflectionalRepairEngine(compositeLexicon, assets.NgramModel, assets.MorphologyAgreement);
+
         var fuzzyOptions = new FuzzySearchOptions(
             maxResults: assets.SpellingScoring.FuzzyMaxResults,
             maxInitialDistance: assets.SpellingScoring.FuzzyMaxInitialDistance,
@@ -205,7 +210,11 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             HomoglyphDirectConfidence = assets.SpellingScoring.HomoglyphDirectConfidence
         };
 
-        var realWordSyntacticRule = new UkRealWordSyntacticRule(assets.RealWordRules, assets.Artifacts);
+        var realWordSyntacticRule = new UkRealWordSyntacticRule(
+            assets.RealWordRules,
+            assets.Artifacts,
+            assets.MorphologyAgreement);
+
         var realWordDetector = new RealWordContextualDetector<UkMorphologyTag>(
             compositeLexicon,
             assets.NgramModel,
@@ -257,12 +266,25 @@ public sealed class UkrainianLanguagePack : ILanguagePack
                 symSpell,
                 assets.RealWordRules,
                 assets.Artifacts),
+            new MorphosyntacticAgreementAnalyzer(
+                assets.MorphologyAgreement,
+                repairEngine,
+                assets.NgramModel,
+                assets.Segmentation,
+                assets.Artifacts),
             new StructuralIntegrityAnalyzer(),
             new DuplicationAnalyzer(assets.Reduplications),
             new NumberAndUnitAnalyzer(compositeLexicon, assets.NumbersUnits, assets.Segmentation),
             new CaseAndCapitalizationAnalyzer(assets.BrandExceptions),
             new PunctuationAnalyzer(compositeLexicon, assets.Segmentation, assets.NgramModel)
         ];
+
+        var morphologyEnricher = new UkrainianMorphologyEnricher(
+            compositeLexicon,
+            disambiguationRules,
+            assets.MorphologyAgreement,
+            shallowChunker,
+            ac3Disambiguator);
 
         Result<CompiledPipeline> pipelineResult = new LanguagePipelineBuilder()
             .UseNormalizer(new StandardTextNormalizer())
@@ -272,7 +294,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
                 new LexiconCompoundResolver(),
                 candidate => IsKnownCompoundCandidate(candidate, assets.BaseLexicon, assets.Segmentation))
             .UseStructureBuilder(structureBuilder)
-            .UseMorphologyEnricher(new UkrainianMorphologyEnricher(compositeLexicon, disambiguationRules))
+            .UseMorphologyEnricher(morphologyEnricher)
             .UseSpellChecker(spellChecker)
             .AddAnalyzers(analyzers)
             .UseArbiter(new DiagnosticArbiter())

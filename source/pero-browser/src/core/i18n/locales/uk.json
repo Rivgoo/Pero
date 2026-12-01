@@ -359,6 +359,26 @@
       "title": "Повторення слова",
       "description": "Слово написано двічі поспіль. Залиште одне."
     },
+    "UK_UA_GRAMMAR_PREPOSITION_CASE": {
+      "title": "Відмінок після прийменника",
+      "description": "Прийменник «{governor}» вимагає іншого відмінка для слова «{word}». Можливо, «{suggestion}»."
+    },
+    "UK_UA_GRAMMAR_ADJ_NOUN_AGREEMENT": {
+      "title": "Узгодження прикметника з іменником",
+      "description": "Слово «{word}» не узгоджене з іменником «{governor}» за родом, числом або відмінком. Можливо, «{suggestion}»."
+    },
+    "UK_UA_GRAMMAR_NUMERAL_AGREEMENT": {
+      "title": "Узгодження з числівником",
+      "description": "Слово «{word}» не узгоджене з числівником «{governor}». Можливо, «{suggestion}»."
+    },
+    "UK_UA_GRAMMAR_SUBJECT_VERB_AGREEMENT": {
+      "title": "Узгодження підмета і присудка",
+      "description": "Дієслово «{word}» не узгоджене з підметом «{governor}» за особою, числом або родом. Можливо, «{suggestion}»."
+    },
+    "UK_UA_GRAMMAR_INFINITIVE_GOVERNMENT": {
+      "title": "Інфінітив після модального слова",
+      "description": "Після слова «{governor}» слід уживати неозначену форму дієслова замість «{word}». Можливо, «{suggestion}»."
+    },
     "UK_UA_ARTIFACT_MOJIBAKE": {
       "title": "Пошкоджене кодування (кракозябри)",
       "description": "Текст схожий на пошкоджене кодування Windows-1251/UTF-8."

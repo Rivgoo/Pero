@@ -1,0 +1,283 @@
+{
+  "description": "Comprehensive UMIAS golden suite covering all 5 UK_UA_GRAMMAR_* agreement rules and 14 Ukrainian negative-immunity grammatical constructions.",
+  "cases": [
+    {
+      "name": "PREP_CASE: Strict Genitive preposition + Nominative noun ('без книга')",
+      "text": "Він прийшов без книга.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_PREPOSITION_CASE",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "книга",
+          "start": 16,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "книги", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Він прийшов без книги."
+        }
+      ]
+    },
+    {
+      "name": "PREP_CASE: Multi-token PP with oblique modifier + base noun ('у великому місто')",
+      "text": "Ми живемо у великому місто.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_PREPOSITION_CASE",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "місто",
+          "start": 21,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "місті", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Ми живемо у великому місті."
+        }
+      ]
+    },
+    {
+      "name": "PREP_CASE: Strict Genitive preposition 'до' (homonymous with musical note) + Nominative noun",
+      "text": "Він іде до школа.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_PREPOSITION_CASE",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "школа",
+          "start": 11,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "школи", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Він іде до школи."
+        }
+      ]
+    },
+    {
+      "name": "ADJ_NOUN: Masculine adjective + Feminine noun ('новий книга')",
+      "text": "Сьогодні новий книга лежить на столі.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_ADJ_NOUN_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "новий",
+          "start": 9,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "нова", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Сьогодні нова книга лежить на столі."
+        }
+      ]
+    },
+    {
+      "name": "ADJ_NOUN: Multi-token PP with wrong adjective gender/case ('у новий школі')",
+      "text": "Він вчиться у новий школі.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_ADJ_NOUN_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "новий",
+          "start": 14,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "новій", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Він вчиться у новій школі."
+        }
+      ]
+    },
+    {
+      "name": "ADJ_NOUN: Accusative Masculine Animate concord ('бачу новий студента')",
+      "text": "Я бачу новий студента.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_ADJ_NOUN_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "новий",
+          "start": 7,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "нового", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Я бачу нового студента."
+        }
+      ]
+    },
+    {
+      "name": "ADJ_NOUN: Accusative Animate with Noun|Adj homonymous head ('бачу новий друга')",
+      "text": "Я бачу новий друга.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_ADJ_NOUN_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "новий",
+          "start": 7,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "нового", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Я бачу нового друга."
+        }
+      ]
+    },
+    {
+      "name": "NUMERAL: Plural Genitive numeral + Nominative singular noun ('п'ять книга')",
+      "text": "На полиці стоять п'ять книга.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_NUMERAL_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "книга",
+          "start": 23,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "книг", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "На полиці стоять п'ять книг."
+        }
+      ]
+    },
+    {
+      "name": "NUMERAL: Paucal gendered numeral mismatch ('дві столи' -> 'два столи')",
+      "text": "На кухні стоять дві столи.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_NUMERAL_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "дві",
+          "start": 16,
+          "length": 3,
+          "fixes": [ { "kind": "Replace", "replacementText": "два", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "На кухні стоять два столи."
+        }
+      ]
+    },
+    {
+      "name": "SUBJECT_VERB: Plural animate noun + Singular present verb ('Студенти читає')",
+      "text": "Студенти читає нову книгу.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_SUBJECT_VERB_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "читає",
+          "start": 9,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "читають", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Студенти читають нову книгу."
+        }
+      ]
+    },
+    {
+      "name": "SUBJECT_VERB: Feminine noun + Masculine past verb ('Книга лежав')",
+      "text": "Книга лежав на столі.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_SUBJECT_VERB_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "лежав",
+          "start": 6,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "лежала", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Книга лежала на столі."
+        }
+      ]
+    },
+    {
+      "name": "SUBJECT_VERB: Personal pronoun + mismatched past gender ('Вона читав')",
+      "text": "Вона читав цікаву книгу.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_SUBJECT_VERB_AGREEMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "читав",
+          "start": 5,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "читала", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Вона читала цікаву книгу."
+        }
+      ]
+    },
+    {
+      "name": "INFINITIVE: Modal predicate + finite verb ('треба читаю')",
+      "text": "Нам треба читаю цю статтю.",
+      "diagnostics": [
+        {
+          "ruleId": "UK_UA_GRAMMAR_INFINITIVE_GOVERNMENT",
+          "category": "Grammar",
+          "severity": "Warning",
+          "original": "читаю",
+          "start": 10,
+          "length": 5,
+          "fixes": [ { "kind": "Replace", "replacementText": "читати", "maxRank": 0 } ],
+          "expectedTextAfterTopFix": "Нам треба читати цю статтю."
+        }
+      ]
+    },
+    {
+      "name": "IMMUNITY: Uninflected loanword in PP ('у великому метро')",
+      "text": "Ми їдемо у великому метро.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Paucal numeral with Genitive Plural adjective ('два нових столи')",
+      "text": "У кімнаті стоять два нових столи.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: OVS word order with Accusative object ('Книгу читає студент')",
+      "text": "Книгу читає студент.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Predicate Instrumental after copular verb ('Він став учителем')",
+      "text": "Він став учителем.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Coordinated compound subject with Plural verb ('Іван і Марія прийшли')",
+      "text": "Іван і Марія прийшли вчасно.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Substantivized adjective before Genitive noun ('Майбутнє країни')",
+      "text": "Майбутнє країни залежить від нас.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Impersonal passive -но after future auxiliary ('Роботу буде зроблено')",
+      "text": "Роботу буде зроблено вчасно.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Mass singular nouns after quantifiers ('багато води і мало часу')",
+      "text": "У нас багато води і мало часу.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Relative pronoun 'яку' preceding subject noun",
+      "text": "Книга, яку студент читав учора, дуже цікава.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Demonstrative 'Це' + copular past verb ('Це була цікава книга')",
+      "text": "Це була цікава книга.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Genitive of negation ('Немає книги')",
+      "text": "Немає книги на полиці.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Vocative interrupted by comma ('Друже, ти прийдеш?')",
+      "text": "Друже, ти прийдеш завтра?",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Coordinated adjectives in PP ('у великому, красивому місті')",
+      "text": "Ми живемо у великому, красивому місті.",
+      "diagnostics": []
+    },
+    {
+      "name": "IMMUNITY: Degree adverb inside PP ('У дуже великому місті')",
+      "text": "У дуже великому місті живуть люди.",
+      "diagnostics": []
+    }
+  ]
+}

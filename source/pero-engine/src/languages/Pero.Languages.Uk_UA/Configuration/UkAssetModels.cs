@@ -83,6 +83,7 @@ internal sealed class PrepositionCaseRuleDto
 {
     public string Preposition { get; set; } = string.Empty;
     public List<GrammarCase> Cases { get; set; } = [];
+    public bool? IsStrictSingleCase { get; set; }
 }
 
 internal sealed class NumeralAgreementRuleDto
@@ -91,6 +92,34 @@ internal sealed class NumeralAgreementRuleDto
     public PartOfSpeech ExpectedPos { get; set; }
     public List<GrammarCase> Cases { get; set; } = [];
     public GrammarNumber Number { get; set; }
+    public List<GrammarGender> AllowedGenders { get; set; } = [];
+    public bool IsPaucal { get; set; }
+    public bool IsQuantifier { get; set; }
+    public bool RequiresStrictAgreement { get; set; } = true;
+}
+
+internal sealed class GenderedNumeralGroupDto
+{
+    public string Masculine { get; set; } = string.Empty;
+    public string Feminine { get; set; } = string.Empty;
+    public string Neuter { get; set; } = string.Empty;
+}
+
+internal sealed class PersonalPronounRuleDto
+{
+    public string Form { get; set; } = string.Empty;
+    public GrammarPerson Person { get; set; }
+    public GrammarNumber Number { get; set; }
+    public GrammarGender Gender { get; set; }
+    public GrammarCase Case { get; set; }
+}
+
+internal sealed class RepairThresholdsDto
+{
+    public byte MinOriginalBigramToSuppress { get; set; } = 45;
+    public byte MinRepairBigramSupport { get; set; } = 15;
+    public int MaxEditDistanceForRealWordRepair { get; set; } = 4;
+    public bool EnableSubjectVerbAgreement { get; set; } = true;
 }
 
 internal sealed class MorphologyAgreementAssetDto
@@ -104,8 +133,26 @@ internal sealed class MorphologyAgreementAssetDto
     public float NumberMatchBonus { get; set; } = 0.25f;
     public float NumberMismatchPenalty { get; set; } = -0.30f;
     public float PosMismatchPenalty { get; set; } = -0.35f;
+    public float AnimacyMatchBonus { get; set; } = 0.20f;
+    public float AnimacyMismatchPenalty { get; set; } = -0.35f;
+    public float PersonMatchBonus { get; set; } = 0.25f;
+    public float PersonMismatchPenalty { get; set; } = -0.35f;
+    public float InfinitiveMatchBonus { get; set; } = 0.45f;
+    public float InfinitiveMismatchPenalty { get; set; } = -0.50f;
     public List<PrepositionCaseRuleDto> PrepositionCases { get; set; } = [];
     public List<NumeralAgreementRuleDto> NumeralAgreements { get; set; } = [];
+    public List<GenderedNumeralGroupDto> GenderedNumeralGroups { get; set; } = [];
+    public List<string> InfinitiveGoverningPredicates { get; set; } = [];
+    public List<string> StrictInfinitivePredicates { get; set; } = [];
+    public List<PersonalPronounRuleDto> PersonalPronouns { get; set; } = [];
+    public List<string> PronounForms { get; set; } = [];
+    public List<string> CopularVerbLemmas { get; set; } = [];
+    public List<string> RelativePronominalAdjLemmas { get; set; } = [];
+    public List<string> DegreeAdverbs { get; set; } = [];
+    public List<string> ClauseBoundaryConjunctions { get; set; } = [];
+    public List<string> CoordinatingConjunctions { get; set; } = [];
+    public List<string> InterveningParticles { get; set; } = [];
+    public RepairThresholdsDto RepairThresholds { get; set; } = new();
 }
 
 internal sealed class KeyboardCoordDto
@@ -517,6 +564,45 @@ public sealed class NumbersUnitsProfile
     }
 }
 
+public sealed record PronounSubjectInfo(
+    string Form,
+    GrammarPerson Person,
+    GrammarNumber Number,
+    GrammarGender Gender,
+    GrammarCase Case);
+
+public sealed record GenderedNumeralGroup(
+    string Masculine,
+    string Feminine,
+    string Neuter)
+{
+    public string ResolveForGender(GrammarGender gender) =>
+        gender switch
+        {
+            GrammarGender.Feminine => Feminine,
+            GrammarGender.Neuter => Neuter,
+            _ => Masculine
+        };
+}
+
+public sealed record MorphosyntaxRepairThresholds(
+    byte MinOriginalBigramToSuppress = 45,
+    byte MinRepairBigramSupport = 15,
+    int MaxEditDistanceForRealWordRepair = 4,
+    bool EnableSubjectVerbAgreement = true);
+
+public sealed record NumeralExpectation(
+    PartOfSpeech ExpectedPos,
+    GrammarCase[] Cases,
+    GrammarNumber Number,
+    IReadOnlyList<GrammarGender>? AllowedGenders = null,
+    bool IsPaucal = false,
+    bool IsQuantifier = false,
+    bool RequiresStrictAgreement = true)
+{
+    public IReadOnlyList<GrammarGender> EffectiveAllowedGenders => AllowedGenders ?? [];
+}
+
 public sealed class MorphologyAgreementProfile
 {
     private MorphologyAgreementProfile(
@@ -529,8 +615,27 @@ public sealed class MorphologyAgreementProfile
         float numberMatchBonus,
         float numberMismatchPenalty,
         float posMismatchPenalty,
+        float animacyMatchBonus,
+        float animacyMismatchPenalty,
+        float personMatchBonus,
+        float personMismatchPenalty,
+        float infinitiveMatchBonus,
+        float infinitiveMismatchPenalty,
         FrozenDictionary<string, GrammarCase[]> prepositionCases,
-        FrozenDictionary<string, NumeralExpectation> numeralAgreements)
+        FrozenSet<string> strictSingleCasePrepositions,
+        FrozenDictionary<string, NumeralExpectation> numeralAgreements,
+        FrozenDictionary<string, GenderedNumeralGroup> genderedNumeralLookup,
+        FrozenSet<string> infinitiveGoverningPredicates,
+        FrozenSet<string> strictInfinitivePredicates,
+        FrozenDictionary<string, PronounSubjectInfo> personalPronouns,
+        FrozenSet<string> pronounForms,
+        FrozenSet<string> copularVerbLemmas,
+        FrozenSet<string> relativePronominalAdjLemmas,
+        FrozenSet<string> degreeAdverbs,
+        FrozenSet<string> clauseBoundaryConjunctions,
+        FrozenSet<string> coordinatingConjunctions,
+        FrozenSet<string> interveningParticles,
+        MorphosyntaxRepairThresholds repairThresholds)
     {
         MaxExpandedFormsPerLemma = maxExpandedFormsPerLemma;
         CaseMatchBonus = caseMatchBonus;
@@ -541,8 +646,27 @@ public sealed class MorphologyAgreementProfile
         NumberMatchBonus = numberMatchBonus;
         NumberMismatchPenalty = numberMismatchPenalty;
         PosMismatchPenalty = posMismatchPenalty;
+        AnimacyMatchBonus = animacyMatchBonus;
+        AnimacyMismatchPenalty = animacyMismatchPenalty;
+        PersonMatchBonus = personMatchBonus;
+        PersonMismatchPenalty = personMismatchPenalty;
+        InfinitiveMatchBonus = infinitiveMatchBonus;
+        InfinitiveMismatchPenalty = infinitiveMismatchPenalty;
         PrepositionCases = prepositionCases;
+        StrictSingleCasePrepositions = strictSingleCasePrepositions;
         NumeralAgreements = numeralAgreements;
+        GenderedNumeralLookup = genderedNumeralLookup;
+        InfinitiveGoverningPredicates = infinitiveGoverningPredicates;
+        StrictInfinitivePredicates = strictInfinitivePredicates;
+        PersonalPronouns = personalPronouns;
+        PronounForms = pronounForms;
+        CopularVerbLemmas = copularVerbLemmas;
+        RelativePronominalAdjLemmas = relativePronominalAdjLemmas;
+        DegreeAdverbs = degreeAdverbs;
+        ClauseBoundaryConjunctions = clauseBoundaryConjunctions;
+        CoordinatingConjunctions = coordinatingConjunctions;
+        InterveningParticles = interveningParticles;
+        RepairThresholds = repairThresholds;
     }
 
     public int MaxExpandedFormsPerLemma { get; }
@@ -554,21 +678,51 @@ public sealed class MorphologyAgreementProfile
     public float NumberMatchBonus { get; }
     public float NumberMismatchPenalty { get; }
     public float PosMismatchPenalty { get; }
+    public float AnimacyMatchBonus { get; }
+    public float AnimacyMismatchPenalty { get; }
+    public float PersonMatchBonus { get; }
+    public float PersonMismatchPenalty { get; }
+    public float InfinitiveMatchBonus { get; }
+    public float InfinitiveMismatchPenalty { get; }
     public FrozenDictionary<string, GrammarCase[]> PrepositionCases { get; }
+    public FrozenSet<string> StrictSingleCasePrepositions { get; }
     public FrozenDictionary<string, NumeralExpectation> NumeralAgreements { get; }
+    public FrozenDictionary<string, GenderedNumeralGroup> GenderedNumeralLookup { get; }
+    public FrozenSet<string> InfinitiveGoverningPredicates { get; }
+    public FrozenSet<string> StrictInfinitivePredicates { get; }
+    public FrozenDictionary<string, PronounSubjectInfo> PersonalPronouns { get; }
+    public FrozenSet<string> PronounForms { get; }
+    public FrozenSet<string> CopularVerbLemmas { get; }
+    public FrozenSet<string> RelativePronominalAdjLemmas { get; }
+    public FrozenSet<string> DegreeAdverbs { get; }
+    public FrozenSet<string> ClauseBoundaryConjunctions { get; }
+    public FrozenSet<string> CoordinatingConjunctions { get; }
+    public FrozenSet<string> InterveningParticles { get; }
+    public MorphosyntaxRepairThresholds RepairThresholds { get; }
 
     internal static Result<MorphologyAgreementProfile> FromDto(MorphologyAgreementAssetDto dto)
     {
         if (dto.MaxExpandedFormsPerLemma < 1)
             return EngineErrors.InvalidAssetSchema("morphology_agreement.json", "MaxExpandedFormsPerLemma must be >= 1.");
 
+        RepairThresholdsDto thresholdsDto = dto.RepairThresholds ?? new RepairThresholdsDto();
+        if (thresholdsDto.MaxEditDistanceForRealWordRepair < 1)
+            return EngineErrors.InvalidAssetSchema("morphology_agreement.json", "MaxEditDistanceForRealWordRepair must be >= 1.");
+
         var prepDict = new Dictionary<string, GrammarCase[]>(StringComparer.OrdinalIgnoreCase);
+        var strictPreps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (PrepositionCaseRuleDto rule in dto.PrepositionCases)
         {
             if (string.IsNullOrWhiteSpace(rule.Preposition) || rule.Cases.Count == 0)
                 return EngineErrors.InvalidAssetSchema("morphology_agreement.json", "Preposition rule must have preposition and cases.");
 
-            prepDict[rule.Preposition] = [.. rule.Cases];
+            string key = rule.Preposition.Trim();
+            prepDict[key] = [.. rule.Cases];
+
+            bool isStrict = rule.IsStrictSingleCase ?? (rule.Cases.Count == 1);
+            if (isStrict)
+                strictPreps.Add(key);
         }
 
         var numDict = new Dictionary<string, NumeralExpectation>(StringComparer.OrdinalIgnoreCase);
@@ -577,10 +731,51 @@ public sealed class MorphologyAgreementProfile
             if (rule.Numerals.Count == 0 || rule.Cases.Count == 0)
                 return EngineErrors.InvalidAssetSchema("morphology_agreement.json", "Numeral agreement rule cannot be empty.");
 
-            var expectation = new NumeralExpectation(rule.ExpectedPos, [.. rule.Cases], rule.Number);
+            GrammarGender[] allowedGenders = rule.AllowedGenders is { Count: > 0 } ? [.. rule.AllowedGenders] : [];
+            var expectation = new NumeralExpectation(
+                rule.ExpectedPos,
+                [.. rule.Cases],
+                rule.Number,
+                allowedGenders,
+                rule.IsPaucal,
+                rule.IsQuantifier,
+                rule.RequiresStrictAgreement);
+
             foreach (string numeral in rule.Numerals)
                 numDict[numeral] = expectation;
         }
+
+        var genderedMap = new Dictionary<string, GenderedNumeralGroup>(StringComparer.OrdinalIgnoreCase);
+        foreach (GenderedNumeralGroupDto groupDto in dto.GenderedNumeralGroups)
+        {
+            if (string.IsNullOrWhiteSpace(groupDto.Masculine) ||
+                string.IsNullOrWhiteSpace(groupDto.Feminine) ||
+                string.IsNullOrWhiteSpace(groupDto.Neuter))
+            {
+                return EngineErrors.InvalidAssetSchema("morphology_agreement.json", "Gendered numeral group must specify masculine, feminine, and neuter forms.");
+            }
+
+            var group = new GenderedNumeralGroup(groupDto.Masculine.Trim(), groupDto.Feminine.Trim(), groupDto.Neuter.Trim());
+            genderedMap[group.Masculine] = group;
+            genderedMap[group.Feminine] = group;
+            genderedMap[group.Neuter] = group;
+        }
+
+        var personalPronouns = new Dictionary<string, PronounSubjectInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (PersonalPronounRuleDto pronDto in dto.PersonalPronouns)
+        {
+            if (string.IsNullOrWhiteSpace(pronDto.Form))
+                return EngineErrors.InvalidAssetSchema("morphology_agreement.json", "Personal pronoun rule must specify a non-empty form.");
+
+            string form = pronDto.Form.Trim();
+            personalPronouns[form] = new PronounSubjectInfo(form, pronDto.Person, pronDto.Number, pronDto.Gender, pronDto.Case);
+        }
+
+        var thresholds = new MorphosyntaxRepairThresholds(
+            thresholdsDto.MinOriginalBigramToSuppress,
+            thresholdsDto.MinRepairBigramSupport,
+            thresholdsDto.MaxEditDistanceForRealWordRepair,
+            thresholdsDto.EnableSubjectVerbAgreement);
 
         return Result<MorphologyAgreementProfile>.Ok(new MorphologyAgreementProfile(
             dto.MaxExpandedFormsPerLemma,
@@ -592,15 +787,29 @@ public sealed class MorphologyAgreementProfile
             dto.NumberMatchBonus,
             dto.NumberMismatchPenalty,
             dto.PosMismatchPenalty,
+            dto.AnimacyMatchBonus,
+            dto.AnimacyMismatchPenalty,
+            dto.PersonMatchBonus,
+            dto.PersonMismatchPenalty,
+            dto.InfinitiveMatchBonus,
+            dto.InfinitiveMismatchPenalty,
             prepDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
-            numDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase)));
+            strictPreps.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            numDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
+            genderedMap.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
+            dto.InfinitiveGoverningPredicates.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.StrictInfinitivePredicates.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            personalPronouns.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase),
+            dto.PronounForms.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.CopularVerbLemmas.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.RelativePronominalAdjLemmas.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.DegreeAdverbs.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.ClauseBoundaryConjunctions.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.CoordinatingConjunctions.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            dto.InterveningParticles.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            thresholds));
     }
 }
-
-public sealed record NumeralExpectation(
-    PartOfSpeech ExpectedPos,
-    GrammarCase[] Cases,
-    GrammarNumber Number);
 
 internal static class PenaltyMatrixAssetMapper
 {

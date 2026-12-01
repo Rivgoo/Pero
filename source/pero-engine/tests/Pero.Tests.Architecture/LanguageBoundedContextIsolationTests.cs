@@ -73,7 +73,7 @@ public sealed class LanguageBoundedContextIsolationTests
     [Fact]
     public async Task UkrainianRuleCatalog_DefinesConsistentPrefixAndPriorities_AndMatchesInitializedRuntime()
     {
-        UkrainianRuleCatalog.AllRules.Should().HaveCount(50);
+        UkrainianRuleCatalog.AllRules.Should().HaveCount(55);
         UkrainianRuleCatalog.AllRules.Select(static r => r.Id).Should().OnlyHaveUniqueItems();
 
         foreach (RuleDescriptor rule in UkrainianRuleCatalog.AllRules)
@@ -86,7 +86,7 @@ public sealed class LanguageBoundedContextIsolationTests
             .Where(static t => t.IsClass && !t.IsAbstract && typeof(IAnalysisComponent).IsAssignableFrom(t))
             .ToArray();
 
-        analyzerClasses.Should().HaveCount(8);
+        analyzerClasses.Should().HaveCount(9);
 
         using var engine = new PeroEngine();
         engine.RegisterLanguagePack(new UkrainianLanguagePack()).AssertSuccess();

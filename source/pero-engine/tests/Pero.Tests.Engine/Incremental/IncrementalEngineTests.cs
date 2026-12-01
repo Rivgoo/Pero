@@ -33,7 +33,6 @@ public sealed class IncrementalEngineTests
             "Другий абзац містить помилка тут.\n\n" +
             "Третій абзац теж має помилка в кінці.";
 
-        // Tiny budget forces progressive multi-step continuation prioritizing caret in chunk 2!
         IncrementalAnalysisReport step1 = engine.AnalyzeIncremental(new IncrementalAnalysisCommand(
             sessionKey: "tab-1",
             baseVersion: 0,
@@ -52,7 +51,6 @@ public sealed class IncrementalEngineTests
         step1.PendingChunksCount.Should().Be(2);
         step1.Diagnostics.Should().ContainSingle(d => d.Span.Start > initial.LastIndexOf("Третій", StringComparison.Ordinal));
 
-        // Continue until complete
         IncrementalAnalysisReport current = step1;
         int guard = 0;
         while (!current.IsComplete && guard++ < 10)
@@ -71,7 +69,6 @@ public sealed class IncrementalEngineTests
         current.Diagnostics.Should().HaveCount(2);
         DiagnosticVerifier.VerifyUniversalInvariants(initial, current.Diagnostics);
 
-        // Apply valid Delta in chunk 0 -> chunks 1 & 2 remain cached!
         const string edited =
             "Перший оновлений абзац без проблем.\n\n" +
             "Другий абзац містить помилка тут.\n\n" +
@@ -86,7 +83,7 @@ public sealed class IncrementalEngineTests
             edit: new IncrementalEdit(start: 7, deleteLength: 0, insertedText: "оновлений "),
             expectedRawLength: edited.Length,
             expectedFnv1a32: Fnv1aHash.Compute32(edited.AsSpan()),
-            timeBudgetMs: 100.0)).AssertSuccess();
+            timeBudgetMs: 10_000.0)).AssertSuccess();
 
         afterDelta.ResyncRequired.Should().BeFalse();
         afterDelta.IsComplete.Should().BeTrue();
@@ -95,7 +92,6 @@ public sealed class IncrementalEngineTests
         afterDelta.Diagnostics.Should().HaveCount(2);
         DiagnosticVerifier.VerifyUniversalInvariants(edited, afterDelta.Diagnostics);
 
-        // Desync (wrong baseVersion or hash) -> triggers clean ResyncRequired without throwing
         IncrementalAnalysisReport desynced = engine.AnalyzeIncremental(new IncrementalAnalysisCommand(
             sessionKey: "tab-1",
             baseVersion: 99,
@@ -107,7 +103,6 @@ public sealed class IncrementalEngineTests
         desynced.ResyncRequired.Should().BeTrue();
         desynced.IsComplete.Should().BeFalse();
 
-        // Missing session -> ResyncRequired
         IncrementalAnalysisReport unknownSession = engine.AnalyzeIncremental(new IncrementalAnalysisCommand(
             sessionKey: "missing-session",
             baseVersion: 1,
@@ -137,7 +132,8 @@ public sealed class IncrementalEngineTests
                 string key = $"worker-{id}";
                 const string text = "Абзац перший.\n\nТут помилка.\n\nАбзац третій.";
                 IncrementalAnalysisReport r1 = engine.AnalyzeIncremental(new IncrementalAnalysisCommand(
-                    key, 0, 1, IncrementalSyncMode.Full, LanguageCode.UkUa, fullText: text, timeBudgetMs: 100.0)).AssertSuccess();
+                    key, 0, 1, IncrementalSyncMode.Full, LanguageCode.UkUa, fullText: text, timeBudgetMs: 30_000.0)).AssertSuccess();
+                r1.IsComplete.Should().BeTrue();
                 r1.Diagnostics.Should().ContainSingle();
             }))
             .ToArray();

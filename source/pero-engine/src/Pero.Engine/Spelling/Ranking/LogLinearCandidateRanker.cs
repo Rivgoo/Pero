@@ -63,19 +63,18 @@ public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
         ulong nextHash = nextToken is { Kind: TokenKind.Word } ? MurmurHash3.Hash(nextToken.NormalizedText) : 0UL;
 
         document.Annotations.TryGetLayer<ISessionVocabularyLayer>(out ISessionVocabularyLayer? sessionVocab);
-        document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? morphLayer);
 
+        ReadOnlySpan<char> typedNormalized = errorToken.NormalizedText.AsSpan();
         IReadOnlyList<CorrectionCandidate<TTag>> workingPool = candidates;
         IMorphologicalAgreementContext? agreementContext = null;
 
         if (_morphScorer is not null)
         {
-            agreementContext = _morphScorer.BuildContext(sentence, errorToken, morphLayer);
+            agreementContext = _morphScorer.BuildContext(document, sentence, errorToken);
             if (agreementContext is { IsUnconstrained: false } && _lexicon is not null)
-                workingPool = _morphScorer.ExpandCandidates(candidates, agreementContext, _lexicon);
+                workingPool = _morphScorer.ExpandCandidates(typedNormalized, candidates, agreementContext, _lexicon, _penaltyMatrix);
         }
 
-        ReadOnlySpan<char> typedNormalized = errorToken.NormalizedText.AsSpan();
         var scoringContext = new CandidateScoringContext(prevHash, nextHash, sessionVocab, agreementContext);
         var deduplicated = new Dictionary<string, ScoredCandidate<TTag>>(workingPool.Count, StringComparer.Ordinal);
 
@@ -114,9 +113,8 @@ public sealed class LogLinearCandidateRanker<TTag> where TTag : MorphologicalTag
         ulong nextHash = nextToken is { Kind: TokenKind.Word } ? MurmurHash3.Hash(nextToken.NormalizedText) : 0UL;
 
         document.Annotations.TryGetLayer<ISessionVocabularyLayer>(out ISessionVocabularyLayer? sessionVocab);
-        document.Annotations.TryGetLayer<IMorphologyLayer>(out IMorphologyLayer? morphLayer);
 
-        IMorphologicalAgreementContext? agreementContext = _morphScorer?.BuildContext(sentence, targetToken, morphLayer);
+        IMorphologicalAgreementContext? agreementContext = _morphScorer?.BuildContext(document, sentence, targetToken);
         var scoringContext = new CandidateScoringContext(prevHash, nextHash, sessionVocab, agreementContext);
         ScoreBreakdown breakdown = ComputeBreakdown(targetToken.NormalizedText.AsSpan(), candidate, in scoringContext);
         return new ScoredCandidate<TTag>(candidate, breakdown);
