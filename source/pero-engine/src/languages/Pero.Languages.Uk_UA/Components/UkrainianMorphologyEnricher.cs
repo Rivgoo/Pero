@@ -8,6 +8,7 @@ using Pero.Engine.Observability;
 using Pero.Languages.Uk_UA.Components.Disambiguation;
 using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Components.Morphosyntax;
+using Pero.Languages.Uk_UA.Components.Punctuation;
 using Pero.Languages.Uk_UA.Components.Spelling.Context;
 using Pero.Languages.Uk_UA.Configuration;
 using Pero.Languages.Uk_UA.Models.Morphology;
@@ -15,12 +16,13 @@ using Pero.Languages.Uk_UA.Models.Morphology;
 namespace Pero.Languages.Uk_UA.Components;
 
 /// <summary>
-/// Enriches documents with morphological candidates, executes shallow phrase chunking and
-/// bidirectional bitmask AC-3 constraint propagation per sentence, and publishes immutable
+/// Enriches documents with morphological candidates, executes shallow phrase chunking,
+/// bidirectional bitmask AC-3 constraint propagation, UPAS Stage A lexical/MWE signal tagging,
+/// and UPAS Stage B clause &amp; delimiter topology parsing per sentence/paragraph, publishing immutable
 /// <see cref="IMorphologyLayer"/>, <see cref="ISessionVocabularyLayer"/>,
-/// <see cref="ISyntacticChunkLayer"/>, and <see cref="IUkSyntacticChunkLayer"/> annotations.
-/// Honors <see cref="ISentenceScopeMaskLayer"/> while seeding valid vocabulary across all document
-/// sentences so progressive Tier-2 mega-paragraph batches maintain bit-identical parity.
+/// <see cref="ISyntacticChunkLayer"/>, <see cref="IUkSyntacticChunkLayer"/>, and
+/// <see cref="IUkClauseTopologyLayer"/> annotations.
+/// Honors <see cref="ISentenceScopeMaskLayer"/> while preserving Tier-2 mega-paragraph incremental parity.
 /// </summary>
 public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
 {
@@ -28,6 +30,8 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
     private readonly IReadOnlyList<IDisambiguationRule> _rules;
     private readonly UkrainianShallowChunker? _chunker;
     private readonly Ac3MorphologicalDisambiguator? _ac3Disambiguator;
+    private readonly UkrainianMweSignalTagger? _mweTagger;
+    private readonly UkrainianClauseAndPhraseParser? _clauseParser;
 
     public UkrainianMorphologyEnricher(
         CompositeLexicon<UkMorphologyTag> lexicon,
@@ -45,13 +49,17 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
         IEnumerable<IDisambiguationRule> rules,
         MorphologyAgreementProfile agreementProfile,
         UkrainianShallowChunker? chunker = null,
-        Ac3MorphologicalDisambiguator? ac3Disambiguator = null)
+        Ac3MorphologicalDisambiguator? ac3Disambiguator = null,
+        UkrainianMweSignalTagger? mweTagger = null,
+        UkrainianClauseAndPhraseParser? clauseParser = null)
         : this(lexicon, rules)
     {
         ArgumentNullException.ThrowIfNull(agreementProfile);
 
         _chunker = chunker ?? new UkrainianShallowChunker(agreementProfile);
         _ac3Disambiguator = ac3Disambiguator ?? new Ac3MorphologicalDisambiguator(agreementProfile, lexicon);
+        _mweTagger = mweTagger;
+        _clauseParser = clauseParser;
     }
 
     public void Enrich(
@@ -85,6 +93,10 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
         IReadOnlyList<AgreementConflict>[]? conflictsBySentence = runMorphosyntax ? new IReadOnlyList<AgreementConflict>[sentenceCount] : null;
         Dictionary<int, UkrainianAgreementContext>? constraintsByToken = runMorphosyntax ? new Dictionary<int, UkrainianAgreementContext>() : null;
 
+        bool runPunctuationTopology = _mweTagger is not null && _clauseParser is not null;
+        PunctuationTokenFlags[]? flagsByToken = runPunctuationTopology ? new PunctuationTokenFlags[tokenCount] : null;
+        IReadOnlyList<MweMatch>[]? mweMatchesBySentence = runPunctuationTopology ? new IReadOnlyList<MweMatch>[sentenceCount] : null;
+
         foreach (Sentence sentence in document.Sentences)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -97,6 +109,9 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
                     chunksBySentence![sentence.SentenceIndex] = [];
                     conflictsBySentence![sentence.SentenceIndex] = [];
                 }
+
+                if (runPunctuationTopology)
+                    mweMatchesBySentence![sentence.SentenceIndex] = [];
 
                 continue;
             }
@@ -162,6 +177,19 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
                 sentenceCandidates,
                 runMorphosyntax,
                 cancellationToken);
+
+            if (runPunctuationTopology)
+            {
+                using (telemetry.Measure("Morphology.MweSignalTagging"))
+                {
+                    mweMatchesBySentence![sentence.SentenceIndex] = _mweTagger!.TagSentence(
+                        sentence,
+                        candidatesByToken,
+                        packedByToken,
+                        knownMask,
+                        flagsByToken!);
+                }
+            }
         }
 
         document.Annotations.SetLayer<IMorphologyLayer>(
@@ -180,6 +208,25 @@ public sealed class UkrainianMorphologyEnricher : IMorphologyEnricher
 
             document.Annotations.SetLayer<ISyntacticChunkLayer>(syntacticLayer);
             document.Annotations.SetLayer<IUkSyntacticChunkLayer>(syntacticLayer);
+        }
+
+        if (runPunctuationTopology)
+        {
+            IUkClauseTopologyLayer topologyLayer;
+            using (telemetry.Measure("Morphology.ClauseTopology"))
+            {
+                topologyLayer = _clauseParser!.ParseDocument(
+                    document,
+                    flagsByToken!,
+                    mweMatchesBySentence!,
+                    candidatesByToken,
+                    packedByToken,
+                    chunksBySentence,
+                    scopeMask,
+                    cancellationToken);
+            }
+
+            document.Annotations.SetLayer<IUkClauseTopologyLayer>(topologyLayer);
         }
     }
 

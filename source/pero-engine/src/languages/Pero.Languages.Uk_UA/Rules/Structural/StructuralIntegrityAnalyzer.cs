@@ -94,6 +94,9 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
 
         if (_closeBrackets.Contains(c))
         {
+            if (c == ')' && IsRubricationClosingParen(paragraphTokens, localIndex))
+                return;
+
             if (bracketStack.TryPeek(out var top) && _bracketPairs[top.OpenChar] == c)
             {
                 bracketStack.Pop();
@@ -341,6 +344,37 @@ public sealed class StructuralIntegrityAnalyzer : BaseParagraphAnalyzer
             return closeVariant;
 
         return openVariant;
+    }
+
+    private static bool IsRubricationClosingParen(IReadOnlyList<Token> tokens, int parenIndex)
+    {
+        if (parenIndex <= 0)
+            return false;
+
+        Token marker = tokens[parenIndex - 1];
+        if (marker.Kind is not (TokenKind.Word or TokenKind.Number) || marker.Text.Length > 3)
+            return false;
+
+        bool isRubricMarker = marker.Kind == TokenKind.Number ||
+            (marker.Text.Length == 1 && char.IsLetter(marker.Text[0]));
+        if (!isRubricMarker)
+            return false;
+
+        if (parenIndex == 1)
+            return true;
+
+        for (int i = parenIndex - 2; i >= 0; i--)
+        {
+            Token prev = tokens[i];
+            if (prev.Kind == TokenKind.NewLine)
+                return true;
+            if (prev.Kind == TokenKind.Whitespace)
+                continue;
+
+            return prev.Kind == TokenKind.Punctuation && prev.Text is ":" or ";" or ".";
+        }
+
+        return true;
     }
 
     private static bool IsLikelyQuote(IReadOnlyList<Token> tokens, int localIndex)

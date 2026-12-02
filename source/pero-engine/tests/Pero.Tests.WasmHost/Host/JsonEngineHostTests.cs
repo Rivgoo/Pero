@@ -129,7 +129,7 @@ public sealed class JsonEngineHostTests
         initResp.IsSuccess.Should().BeTrue();
         initResp.Language!.Code.Should().Be("uk-UA");
         initResp.Language.EntryCount.Should().BeGreaterThan(0u);
-        initResp.Language.Rules.Should().HaveCount(55);
+        initResp.Language.Rules.Should().HaveCount(83);
 
         HostInitializeResponseDto reinitResp = Deserialize(
             await host.InitializeAsync("""{"enableDebugLogging":true,"userLexiconWords":["Спецтермін","ДругийТермін"]}"""),
@@ -140,7 +140,7 @@ public sealed class JsonEngineHostTests
         HostCatalogResponseDto catalog = Deserialize(host.GetCatalog(), HostJsonContext.RelaxedContext.HostCatalogResponseDto);
         catalog.IsSuccess.Should().BeTrue();
         catalog.RegisteredLanguages.Should().Contain("uk-UA");
-        catalog.Languages.Should().ContainSingle().Which.Rules.Should().HaveCount(55);
+        catalog.Languages.Should().ContainSingle().Which.Rules.Should().HaveCount(83);
 
         HostAnalyzeResponseDto analyzeNoTel = Deserialize(
             host.Analyze("""{"requestId":"a1","text":"Спецтермін і 10–20.","languageCode":"uk-UA","includeTelemetry":false}"""),

@@ -9,9 +9,9 @@ namespace Pero.Tests.Languages.Uk_UA.Configuration;
 public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
 {
     [Fact]
-    public void AllRules_Contain55UniqueDescriptors_AndMatchInitializedEngineMetadata()
+    public void AllRules_Contain83UniqueDescriptors_AndMatchInitializedEngineMetadata()
     {
-        UkrainianRuleCatalog.AllRules.Should().HaveCount(55);
+        UkrainianRuleCatalog.AllRules.Should().HaveCount(83);
         UkrainianRuleCatalog.AllRules.Select(static r => r.Id).Should().OnlyHaveUniqueItems();
         UkrainianRuleCatalog.AllRules.Should().AllSatisfy(static r =>
         {
@@ -77,7 +77,7 @@ public sealed class UkrainianRuleCatalogTests(UkrainianEngineFixture fixture)
     public void RulesById_ContainsAllDeclaredIds()
     {
         IReadOnlyDictionary<RuleId, RuleDescriptor> byId = UkrainianRuleCatalog.RulesById;
-        byId.Should().HaveCount(55);
+        byId.Should().HaveCount(83);
         byId.ContainsKey(UkrainianRuleCatalog.NumWrongDashRangeId).Should().BeTrue();
         byId.ContainsKey(UkrainianRuleCatalog.StructuralUnmatchedCloseId).Should().BeTrue();
         byId.ContainsKey(UkrainianRuleCatalog.ArtifactMojibakeId).Should().BeTrue();

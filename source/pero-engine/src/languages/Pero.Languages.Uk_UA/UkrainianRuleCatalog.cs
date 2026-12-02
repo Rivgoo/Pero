@@ -5,7 +5,7 @@ using Pero.Core.Identity;
 namespace Pero.Languages.Uk_UA;
 
 /// <summary>
-/// Single authoritative catalog of all 55 Ukrainian rule identifiers, categories, default severities,
+/// Single authoritative catalog of all 83 Ukrainian rule identifiers, categories, default severities,
 /// scopes, and sweep-line arbitration priorities.
 /// </summary>
 public static class UkrainianRuleCatalog
@@ -74,6 +74,36 @@ public static class UkrainianRuleCatalog
     public static readonly RuleId CaseMixedId = new("UK_UA_CASE_MIXED");
     public static readonly RuleId CaseInvertedId = new("UK_UA_CASE_INVERTED");
 
+    // Tier 5A: UPAS Syntactic Punctuation (28 rules)
+    public static readonly RuleId PunctCommaBeforeAdversativeId = new("UK_UA_PUNCT_COMMA_BEFORE_ADVERSATIVE");
+    public static readonly RuleId PunctCommaBeforeSubordinateId = new("UK_UA_PUNCT_COMMA_BEFORE_SUBORDINATE");
+    public static readonly RuleId PunctEmbeddedClauseCloseCommaId = new("UK_UA_PUNCT_EMBEDDED_CLAUSE_CLOSE_COMMA");
+    public static readonly RuleId PunctCompoundSubordinatorCommaId = new("UK_UA_PUNCT_COMPOUND_SUBORDINATOR_COMMA");
+    public static readonly RuleId PunctCommaConjunctionCollisionId = new("UK_UA_PUNCT_COMMA_CONJUNCTION_COLLISION");
+    public static readonly RuleId PunctHomogeneousCommaId = new("UK_UA_PUNCT_HOMOGENEOUS_COMMA");
+    public static readonly RuleId PunctPairedConjunctionCommaId = new("UK_UA_PUNCT_PAIRED_CONJUNCTION_COMMA");
+    public static readonly RuleId PunctForbiddenCommaIdiomId = new("UK_UA_PUNCT_FORBIDDEN_COMMA_IDIOM");
+    public static readonly RuleId PunctParticipialDetachmentId = new("UK_UA_PUNCT_PARTICIPIAL_DETACHMENT");
+    public static readonly RuleId PunctGerundialDetachmentId = new("UK_UA_PUNCT_GERUNDIAL_DETACHMENT");
+    public static readonly RuleId PunctComparativeCommaId = new("UK_UA_PUNCT_COMPARATIVE_COMMA");
+    public static readonly RuleId PunctDetachedObjectOrClarifyingId = new("UK_UA_PUNCT_DETACHED_OBJECT_OR_CLARIFYING");
+    public static readonly RuleId PunctParentheticalCommaId = new("UK_UA_PUNCT_PARENTHETICAL_COMMA");
+    public static readonly RuleId PunctFalseParentheticalCommaId = new("UK_UA_PUNCT_FALSE_PARENTHETICAL_COMMA");
+    public static readonly RuleId PunctFusedParentheticalCommaId = new("UK_UA_PUNCT_FUSED_PARENTHETICAL_COMMA");
+    public static readonly RuleId PunctVocativeCommaId = new("UK_UA_PUNCT_VOCATIVE_COMMA");
+    public static readonly RuleId PunctInterjectionOrResponseCommaId = new("UK_UA_PUNCT_INTERJECTION_OR_RESPONSE_COMMA");
+    public static readonly RuleId PunctPredicateDashId = new("UK_UA_PUNCT_PREDICATE_DASH");
+    public static readonly RuleId PunctGeneralizingColonOrDashId = new("UK_UA_PUNCT_GENERALIZING_COLON_OR_DASH");
+    public static readonly RuleId PunctProperOrRangeDashId = new("UK_UA_PUNCT_PROPER_OR_RANGE_DASH");
+    public static readonly RuleId PunctUnbalancedPairedDashId = new("UK_UA_PUNCT_UNBALANCED_PAIRED_DASH");
+    public static readonly RuleId PunctDirectSpeechFormatId = new("UK_UA_PUNCT_DIRECT_SPEECH_FORMAT");
+    public static readonly RuleId PunctQuoteTerminalPlacementId = new("UK_UA_PUNCT_QUOTE_TERMINAL_PLACEMENT");
+    public static readonly RuleId PunctParenTerminalAndMarkPlacementId = new("UK_UA_PUNCT_PAREN_TERMINAL_AND_MARK_PLACEMENT");
+    public static readonly RuleId PunctAbbreviationDotId = new("UK_UA_PUNCT_ABBREVIATION_DOT");
+    public static readonly RuleId PunctIndirectQuestionMarkId = new("UK_UA_PUNCT_INDIRECT_QUESTION_MARK");
+    public static readonly RuleId PunctEllipsisCombinationId = new("UK_UA_PUNCT_ELLIPSIS_COMBINATION");
+    public static readonly RuleId PunctRubricationConsistencyId = new("UK_UA_PUNCT_RUBRICATION_CONSISTENCY");
+
     public static IReadOnlyList<RuleDescriptor> AllRules { get; } =
     [
         // Tier 1A: Encoding & Markup Corruption (96-99)
@@ -113,6 +143,36 @@ public static class UkrainianRuleCatalog
         // Tier 4: Core Spelling (35-49)
         new(SpellingErrorId, DiagnosticCategory.Spelling, DiagnosticSeverity.Error, AnalysisScope.Document, 45),
         new(SpellingUnknownWordId, DiagnosticCategory.Spelling, DiagnosticSeverity.Warning, AnalysisScope.Document, 35),
+
+        // Tier 5A: UPAS Syntactic Punctuation (36-44)
+        new(PunctDirectSpeechFormatId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 44),
+        new(PunctQuoteTerminalPlacementId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 44),
+        new(PunctParenTerminalAndMarkPlacementId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 43),
+        new(PunctAbbreviationDotId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 43),
+        new(PunctEllipsisCombinationId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 42),
+        new(PunctIndirectQuestionMarkId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 42),
+        new(PunctRubricationConsistencyId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Paragraph, 41),
+        new(PunctCommaBeforeAdversativeId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 41),
+        new(PunctCommaBeforeSubordinateId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 41),
+        new(PunctEmbeddedClauseCloseCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 40),
+        new(PunctCompoundSubordinatorCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 40),
+        new(PunctCommaConjunctionCollisionId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 40),
+        new(PunctHomogeneousCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 39),
+        new(PunctPairedConjunctionCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 39),
+        new(PunctForbiddenCommaIdiomId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 42),
+        new(PunctParticipialDetachmentId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 39),
+        new(PunctGerundialDetachmentId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 39),
+        new(PunctComparativeCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 38),
+        new(PunctDetachedObjectOrClarifyingId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 38),
+        new(PunctParentheticalCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 38),
+        new(PunctFalseParentheticalCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 41),
+        new(PunctFusedParentheticalCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 41),
+        new(PunctVocativeCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 38),
+        new(PunctInterjectionOrResponseCommaId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 37),
+        new(PunctPredicateDashId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 37),
+        new(PunctGeneralizingColonOrDashId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 37),
+        new(PunctProperOrRangeDashId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 36),
+        new(PunctUnbalancedPairedDashId, DiagnosticCategory.Punctuation, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 36),
 
         // Tier 5: Structural, Punctuation & Typography (20-34)
         new(PunctSpaceBeforeApostropheId, DiagnosticCategory.Typography, DiagnosticSeverity.Warning, AnalysisScope.Sentence, 34),

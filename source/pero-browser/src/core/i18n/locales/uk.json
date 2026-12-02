@@ -414,6 +414,118 @@
     "UK_UA_PUNCT_MALFORMED_ELLIPSIS": {
       "title": "Некоректна багатокрапка",
       "description": "Замість стандартної трикрапки вжито дві або надлишкову кількість крапок."
+    },
+    "UK_UA_PUNCT_COMMA_BEFORE_ADVERSATIVE": {
+      "title": "Кома перед протиставним сполучником",
+      "description": "Перед протиставним сполучником «{conjunction}» потрібна кома."
+    },
+    "UK_UA_PUNCT_COMMA_BEFORE_SUBORDINATE": {
+      "title": "Кома перед підрядним сполучником",
+      "description": "Підрядне речення зі сполучником «{conjunction}» відокремлюється комою."
+    },
+    "UK_UA_PUNCT_EMBEDDED_CLAUSE_CLOSE_COMMA": {
+      "title": "Закриття вставного підрядного речення",
+      "description": "Підрядне речення всередині головного потрібно закрити комою після «{word}»."
+    },
+    "UK_UA_PUNCT_COMPOUND_SUBORDINATOR_COMMA": {
+      "title": "Кома в складеному сполучнику",
+      "description": "Складений сполучник «{conjunction}» виділяється однією комою перед ним або всередині, але не двома одночасно."
+    },
+    "UK_UA_PUNCT_COMMA_CONJUNCTION_COLLISION": {
+      "title": "Збіг сполучників",
+      "description": "Перевірте кому на стику двох сполучників біля «{conjunction}» відповідно до наявності «то» або «так»."
+    },
+    "UK_UA_PUNCT_HOMOGENEOUS_COMMA": {
+      "title": "Кома при однорідних членах",
+      "description": "Однорідні члени з повторюваним сполучником «{conjunction}» розділяються комою."
+    },
+    "UK_UA_PUNCT_PAIRED_CONJUNCTION_COMMA": {
+      "title": "Кома перед другою частиною парного сполучника",
+      "description": "Перед другою частиною парного сполучника «{conjunction}» ставиться кома."
+    },
+    "UK_UA_PUNCT_FORBIDDEN_COMMA_IDIOM": {
+      "title": "Зайва кома у фразеологізмі",
+      "description": "У сталому вислові «{phrase}» кома не ставиться."
+    },
+    "UK_UA_PUNCT_PARTICIPIAL_DETACHMENT": {
+      "title": "Відокремлений дієприкметниковий зворот",
+      "description": "Відокремте дієприкметниковий зворот «{phrase}» комами."
+    },
+    "UK_UA_PUNCT_GERUNDIAL_DETACHMENT": {
+      "title": "Відокремлений дієприслівниковий зворот",
+      "description": "Відокремте дієприслівниковий зворот або одиничний дієприслівник «{phrase}» комами."
+    },
+    "UK_UA_PUNCT_COMPARATIVE_COMMA": {
+      "title": "Порівняльний зворот",
+      "description": "Відокремте порівняльний зворот «{phrase}» комами."
+    },
+    "UK_UA_PUNCT_DETACHED_OBJECT_OR_CLARIFYING": {
+      "title": "Відокремлений додаток або уточнення",
+      "description": "Відокремте уточнювальну або додаткову конструкцію «{phrase}» комами."
+    },
+    "UK_UA_PUNCT_PARENTHETICAL_COMMA": {
+      "title": "Кома при вставному слові",
+      "description": "Вставну конструкцію «{phrase}» потрібно виділити комами."
+    },
+    "UK_UA_PUNCT_FALSE_PARENTHETICAL_COMMA": {
+      "title": "Зайва кома після частки",
+      "description": "Слово «{word}» не є вставним і не виділяється комою."
+    },
+    "UK_UA_PUNCT_FUSED_PARENTHETICAL_COMMA": {
+      "title": "Зайва кома між сполучником і вставним словом",
+      "description": "Сполука «{phrase}» не розділяється комою після сполучника."
+    },
+    "UK_UA_PUNCT_VOCATIVE_COMMA": {
+      "title": "Виділення звертання",
+      "description": "Звертання «{phrase}» потрібно виділити комами."
+    },
+    "UK_UA_PUNCT_INTERJECTION_OR_RESPONSE_COMMA": {
+      "title": "Кома після вигуку або слова-речення",
+      "description": "Відокремте вигук або слово-речення «{phrase}» комою."
+    },
+    "UK_UA_PUNCT_PREDICATE_DASH": {
+      "title": "Тире між підметом і присудком",
+      "description": "Між підметом і присудком після «{word}» потрібне тире."
+    },
+    "UK_UA_PUNCT_GENERALIZING_COLON_OR_DASH": {
+      "title": "Знак при узагальнювальному слові",
+      "description": "Після узагальнювального слова або перед ним біля «{word}» потрібна двокрапка чи тире."
+    },
+    "UK_UA_PUNCT_PROPER_OR_RANGE_DASH": {
+      "title": "Тире у складеній назві або діапазоні",
+      "description": "У вислові «{phrase}» використовуйте тире з пробілами замість дефіса."
+    },
+    "UK_UA_PUNCT_UNBALANCED_PAIRED_DASH": {
+      "title": "Зайва кома після тире",
+      "description": "Не ставте кому одразу після відкривального тире."
+    },
+    "UK_UA_PUNCT_DIRECT_SPEECH_FORMAT": {
+      "title": "Оформлення прямої мови",
+      "description": "Після прямої мови перед словами автора замініть «{symbol}» на кому."
+    },
+    "UK_UA_PUNCT_QUOTE_TERMINAL_PLACEMENT": {
+      "title": "Розташування знака біля лапок",
+      "description": "Крапку, кому, крапку з комою чи двокрапку ставте після закривальних лапок, а не перед ними."
+    },
+    "UK_UA_PUNCT_PAREN_TERMINAL_AND_MARK_PLACEMENT": {
+      "title": "Розташування знака біля дужок",
+      "description": "Перенесіть «{symbol}» за закривальну дужку або видаліть зайву крапку після дужки."
+    },
+    "UK_UA_PUNCT_ABBREVIATION_DOT": {
+      "title": "Крапка у скороченні",
+      "description": "Перевірте наявність або відсутність крапки після скорочення «{word}»."
+    },
+    "UK_UA_PUNCT_INDIRECT_QUESTION_MARK": {
+      "title": "Знак у непрямому питанні",
+      "description": "Після головного розповідного речення з непрямим питанням ставиться крапка замість «{symbol}»."
+    },
+    "UK_UA_PUNCT_ELLIPSIS_COMBINATION": {
+      "title": "Комбінація з трикрапкою",
+      "description": "Після знака питання або оклику ставляться дві крапки («{symbol}»)."
+    },
+    "UK_UA_PUNCT_RUBRICATION_CONSISTENCY": {
+      "title": "Оформлення елемента списку",
+      "description": "Пункт списку після дужки починайте з малої літери замість «{word}»."
     }
   }
 }

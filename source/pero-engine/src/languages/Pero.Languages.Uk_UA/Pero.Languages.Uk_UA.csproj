@@ -24,6 +24,7 @@
     <EmbeddedResource Include="Resources\capitalization_exceptions.json" />
     <EmbeddedResource Include="Resources\morphology_agreement.json" />
     <EmbeddedResource Include="Resources\penalty_matrix.json" />
+    <EmbeddedResource Include="Resources\punctuation_rules.json" />
     <EmbeddedResource Include="Resources\real_word_rules.json" />
     <EmbeddedResource Include="Resources\spelling_scoring.json" />
   </ItemGroup>

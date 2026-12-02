@@ -854,7 +854,30 @@ internal sealed class MegaParagraphProcessor
             if (postComponents[i] is IParagraphAnalyzer paragraphAnalyzer &&
                 HasAnyEnabledRule(postComponents[i], profile))
             {
-                paragraphAnalyzer.Analyze(paragraphs[0], structContext, structContext.Collector);
+                Paragraph targetParagraph = paragraphs[0];
+                IAnalysisContext targetContext = structContext;
+
+                if (paragraphAnalyzer is IStructuralTokenRequirement { ProjectionMode: ParagraphProjectionMode.FullParagraphTokens } &&
+                    ContainsDialogueOrListCue(state.ChunkText))
+                {
+                    var fullCtx = new AnalysisExecutionContext(
+                        new SourceText(state.ChunkText),
+                        profile,
+                        userLexicon,
+                        _ruleCatalog,
+                        telemetry,
+                        logger,
+                        isInspectionMode: false,
+                        cancellationToken);
+                    _pipeline.ExecuteThroughStructure(fullCtx);
+                    if (fullCtx.NullableDocument is { Paragraphs.Count: > 0 } fullDoc)
+                    {
+                        targetParagraph = fullDoc.Paragraphs[0];
+                        targetContext = fullCtx;
+                    }
+                }
+
+                paragraphAnalyzer.Analyze(targetParagraph, targetContext, structContext.Collector);
             }
         }
 
@@ -1317,6 +1340,17 @@ internal sealed class MegaParagraphProcessor
           slice.Contains("UPDATE", StringComparison.Ordinal) ||
           slice.Contains("DELETE", StringComparison.Ordinal) ||
           slice.Contains("DROP", StringComparison.Ordinal)));
+
+    private static bool ContainsDialogueOrListCue(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] is '«' or '»' or '„' or '“' or '”' or '"' or '—' or ')' or ':')
+                return true;
+        }
+
+        return false;
+    }
 
     private static bool HasAnyEnabledRule(IAnalysisComponent component, AnalysisProfile profile)
     {

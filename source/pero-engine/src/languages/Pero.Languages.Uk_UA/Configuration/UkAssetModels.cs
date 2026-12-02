@@ -283,6 +283,7 @@ internal sealed class SpellingScoringAssetDto
 [JsonSerializable(typeof(MorphologyAgreementAssetDto))]
 [JsonSerializable(typeof(PenaltyMatrixAssetDto))]
 [JsonSerializable(typeof(SpellingScoringAssetDto))]
+[JsonSerializable(typeof(PunctuationAssetDto))]
 internal sealed partial class UkAssetsJsonContext : JsonSerializerContext
 {
 }

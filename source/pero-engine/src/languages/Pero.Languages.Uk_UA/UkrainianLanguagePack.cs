@@ -33,6 +33,7 @@ using Pero.Languages.Uk_UA.Components;
 using Pero.Languages.Uk_UA.Components.Disambiguation;
 using Pero.Languages.Uk_UA.Components.Lexing;
 using Pero.Languages.Uk_UA.Components.Morphosyntax;
+using Pero.Languages.Uk_UA.Components.Punctuation;
 using Pero.Languages.Uk_UA.Components.Segmentation.Rules;
 using Pero.Languages.Uk_UA.Components.Spelling;
 using Pero.Languages.Uk_UA.Components.Spelling.Context;
@@ -42,6 +43,7 @@ using Pero.Languages.Uk_UA.Dictionaries.Fuzzy;
 using Pero.Languages.Uk_UA.Models.Morphology;
 using Pero.Languages.Uk_UA.Rules.Artifacts;
 using Pero.Languages.Uk_UA.Rules.Grammar;
+using Pero.Languages.Uk_UA.Rules.Punctuation;
 using Pero.Languages.Uk_UA.Rules.Spacing;
 using Pero.Languages.Uk_UA.Rules.Structural;
 using Pero.Languages.Uk_UA.Rules.Typography;
@@ -51,8 +53,9 @@ namespace Pero.Languages.Uk_UA;
 /// <summary>
 /// Self-contained Ukrainian (<c>uk-UA</c>) Bounded Context assembling all externalized JSON profiles,
 /// compiled FST lexicon, N-gram model, optional Anagram signature index, shallow phrase chunker,
-/// bidirectional AC-3 disambiguator, inflectional repair engine, 6-tier kinematics-weighted
-/// spell-checker, Tier-5 real-word detector, and 9 analyzers into a thread-safe <see cref="ILanguageRuntime"/>.
+/// bidirectional AC-3 disambiguator, UPAS Stage A MWE tagger &amp; Stage B clause/delimiter topology parser,
+/// inflectional repair engine, 6-tier kinematics-weighted spell-checker, Tier-5 real-word detector,
+/// and 9 analyzers into a thread-safe <see cref="ILanguageRuntime"/>.
 /// </summary>
 public sealed class UkrainianLanguagePack : ILanguagePack
 {
@@ -69,6 +72,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
     private const string CapitalizationExceptionsAsset = "capitalization_exceptions.json";
     private const string MorphologyAgreementAsset = "morphology_agreement.json";
     private const string PenaltyMatrixAsset = "penalty_matrix.json";
+    private const string PunctuationRulesAsset = "punctuation_rules.json";
     private const string SpellingScoringAsset = "spelling_scoring.json";
 
     private static readonly FrozenSet<char> _ukLeftEdgeNoiseChars =
@@ -135,6 +139,8 @@ public sealed class UkrainianLanguagePack : ILanguagePack
 
         var shallowChunker = new UkrainianShallowChunker(assets.MorphologyAgreement, assets.Segmentation);
         var ac3Disambiguator = new Ac3MorphologicalDisambiguator(assets.MorphologyAgreement, compositeLexicon);
+        var mweSignalTagger = new UkrainianMweSignalTagger(assets.Punctuation, assets.MorphologyAgreement);
+        var clauseAndPhraseParser = new UkrainianClauseAndPhraseParser(assets.Punctuation, assets.MorphologyAgreement);
         var repairEngine = new InflectionalRepairEngine(compositeLexicon, assets.NgramModel, assets.MorphologyAgreement);
 
         var fuzzyOptions = new FuzzySearchOptions(
@@ -255,6 +261,8 @@ public sealed class UkrainianLanguagePack : ILanguagePack
 
         var structureBuilder = new HierarchicalDocumentBuilder(structureOptions, boundaryRules);
 
+        var punctuationContextScorer = new UkPunctuationContextScorer(assets.NgramModel);
+
         IAnalysisComponent[] analyzers =
         [
             new EncodingAndMarkupArtifactAnalyzer(compositeLexicon, assets.Artifacts),
@@ -276,7 +284,13 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             new DuplicationAnalyzer(assets.Reduplications),
             new NumberAndUnitAnalyzer(compositeLexicon, assets.NumbersUnits, assets.Segmentation),
             new CaseAndCapitalizationAnalyzer(assets.BrandExceptions),
-            new PunctuationAnalyzer(compositeLexicon, assets.Segmentation, assets.NgramModel)
+            new PunctuationAnalyzer(compositeLexicon, assets.Segmentation, assets.NgramModel),
+            new ClauseAndConjunctionPunctuationAnalyzer(),
+            new DetachedConstituentPunctuationAnalyzer(),
+            new ParentheticalVocativeAndInterjectionAnalyzer(punctuationContextScorer),
+            new PredicateDashAndColonPunctuationAnalyzer(),
+            new DirectSpeechQuoteAndBracketPunctuationAnalyzer(),
+            new TerminalAbbreviationAndRubricationAnalyzer()
         ];
 
         var morphologyEnricher = new UkrainianMorphologyEnricher(
@@ -284,7 +298,9 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             disambiguationRules,
             assets.MorphologyAgreement,
             shallowChunker,
-            ac3Disambiguator);
+            ac3Disambiguator,
+            mweSignalTagger,
+            clauseAndPhraseParser);
 
         Result<CompiledPipeline> pipelineResult = new LanguagePipelineBuilder()
             .UseNormalizer(new StandardTextNormalizer())
@@ -456,6 +472,15 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         if (penaltyResult.IsFailure)
             return penaltyResult.ToFailure<LoadedAssets>();
 
+        Result<PunctuationAssetDto> punctDto = await LoadJsonAssetAsync(
+            provider, PunctuationRulesAsset, UkAssetsJsonContext.Default.PunctuationAssetDto, cancellationToken).ConfigureAwait(false);
+        if (punctDto.IsFailure)
+            return punctDto.ToFailure<LoadedAssets>();
+
+        Result<PunctuationProfile> punctProfileResult = PunctuationProfile.FromDto(punctDto.Value);
+        if (punctProfileResult.IsFailure)
+            return punctProfileResult.ToFailure<LoadedAssets>();
+
         Result<SpellingScoringAssetDto> scoringDto = await LoadJsonAssetAsync(
             provider, SpellingScoringAsset, UkAssetsJsonContext.Default.SpellingScoringAssetDto, cancellationToken).ConfigureAwait(false);
         if (scoringDto.IsFailure)
@@ -478,6 +503,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
             capDto.Value.BrandAndTechnicalExceptions.ToFrozenSet(StringComparer.Ordinal),
             morphProfileResult.Value,
             penaltyResult.Value,
+            punctProfileResult.Value,
             scoringDto.Value,
             weights));
     }
@@ -626,6 +652,7 @@ public sealed class UkrainianLanguagePack : ILanguagePack
         FrozenSet<string> BrandExceptions,
         MorphologyAgreementProfile MorphologyAgreement,
         SafePenaltyMatrix PenaltyMatrix,
+        PunctuationProfile Punctuation,
         SpellingScoringAssetDto SpellingScoring,
         SpellingScoringWeights SpellingWeights);
 }

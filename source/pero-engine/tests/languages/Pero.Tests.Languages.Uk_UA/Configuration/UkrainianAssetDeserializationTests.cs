@@ -49,6 +49,14 @@ public sealed class UkrainianAssetDeserializationTests
         morphProfile.PrepositionCases["до"].Should().Equal(GrammarCase.Genitive);
         morphProfile.NumeralAgreements["два"].Cases.Should().Contain(GrammarCase.Genitive);
 
+        PunctuationAssetDto punctDto = await LoadAsync(provider, "punctuation_rules.json", UkAssetsJsonContext.Default.PunctuationAssetDto);
+        PunctuationProfile punctProfile = PunctuationProfile.FromDto(punctDto).AssertSuccess();
+        punctProfile.StrictParentheticals.Should().Contain(["мабуть", "на жаль", "по-перше"]);
+        punctProfile.CompoundSubordinatingConjunctions.Should().Contain(["тому що", "незважаючи на те що"]);
+        punctProfile.FixedNonCommaIdioms.Should().Contain(["ні риба ні м'ясо", "голодний як вовк"]);
+        punctProfile.VerbHeadedNonCommaIdioms.Should().Contain(["роби що хочеш", "будь що буде"]);
+        punctProfile.StrictModalPredicatives.Should().Contain(["треба", "можна", "варто"]);
+
         SpellingScoringAssetDto scoringDto = await LoadAsync(provider, "spelling_scoring.json", UkAssetsJsonContext.Default.SpellingScoringAssetDto);
         scoringDto.ToWeights().Validate().AssertSuccess();
     }
@@ -103,6 +111,16 @@ public sealed class UkrainianAssetDeserializationTests
         MorphologyAgreementProfile.FromDto(new MorphologyAgreementAssetDto
         {
             NumeralAgreements = [new NumeralAgreementRuleDto { Numerals = [], Cases = [GrammarCase.Genitive] }]
+        }).AssertFailure(ErrorType.Format, "Format.InvalidAssetSchema");
+
+        PunctuationProfile.FromDto(new PunctuationAssetDto())
+            .AssertFailure(ErrorType.Format, "Format.InvalidAssetSchema");
+
+        PunctuationProfile.FromDto(new PunctuationAssetDto
+        {
+            SubordinatingConjunctions = ["що", "   "],
+            AdversativeConjunctions = ["але"],
+            CompoundSubordinatingConjunctions = ["тому що"]
         }).AssertFailure(ErrorType.Format, "Format.InvalidAssetSchema");
 
         PenaltyMatrixAssetMapper.ToDefinition(new PenaltyMatrixAssetDto { Alphabet = ["аб"] })

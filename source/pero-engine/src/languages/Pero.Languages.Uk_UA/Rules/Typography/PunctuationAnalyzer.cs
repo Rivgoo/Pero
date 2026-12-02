@@ -264,13 +264,7 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
         {
             Token left = tokens[i - 2];
             Token right = tokens[i + 1];
-            Token[] chunk = [left, tokens[i - 1], slash, right];
-            var span = TextSpan.FromBounds(left.Span.Start, right.Span.End);
-            ReportFixes(
-                collector,
-                chunk,
-                UkrainianRuleCatalog.PunctSpaceBeforeId,
-                [SuggestedFix.Replace(span, $"{left.Text}/{right.Text}", 0.88f), SuggestedFix.Replace(span, $"{left.Text} / {right.Text}", 0.72f)]);
+            ReportSlashSpacingFixes(collector, [left, tokens[i - 1], slash, right], left, right);
         }
         else if (i > 0 &&
                  i + 2 < tokens.Count &&
@@ -280,14 +274,33 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
         {
             Token left = tokens[i - 1];
             Token right = tokens[i + 2];
-            Token[] chunk = [left, slash, tokens[i + 1], right];
-            var span = TextSpan.FromBounds(left.Span.Start, right.Span.End);
-            ReportFixes(
-                collector,
-                chunk,
-                UkrainianRuleCatalog.PunctSpaceBeforeId,
-                [SuggestedFix.Replace(span, $"{left.Text}/{right.Text}", 0.88f), SuggestedFix.Replace(span, $"{left.Text} / {right.Text}", 0.72f)]);
+            ReportSlashSpacingFixes(collector, [left, slash, tokens[i + 1], right], left, right);
         }
+    }
+
+    private void ReportSlashSpacingFixes(IDiagnosticCollector collector, Token[] chunk, Token left, Token right)
+    {
+        var span = TextSpan.FromBounds(left.Span.Start, right.Span.End);
+        bool preferUnspaced = IsUnspacedSlashPair(left, right);
+        float unspacedConf = preferUnspaced ? 0.90f : 0.72f;
+        float spacedConf = preferUnspaced ? 0.72f : 0.90f;
+
+        SuggestedFix[] fixes = preferUnspaced
+            ? [SuggestedFix.Replace(span, $"{left.Text}/{right.Text}", unspacedConf), SuggestedFix.Replace(span, $"{left.Text} / {right.Text}", spacedConf)]
+            : [SuggestedFix.Replace(span, $"{left.Text} / {right.Text}", spacedConf), SuggestedFix.Replace(span, $"{left.Text}/{right.Text}", unspacedConf)];
+
+        ReportFixes(collector, chunk, UkrainianRuleCatalog.PunctSpaceBeforeId, fixes);
+    }
+
+    private static bool IsUnspacedSlashPair(Token left, Token right)
+    {
+        if (left.NormalizedText is "і" or "та" && right.NormalizedText == "або")
+            return true;
+
+        if (left.HasTrait(TokenTraits.ContainsDigits) || right.HasTrait(TokenTraits.ContainsDigits))
+            return true;
+
+        return left.Text.Length <= 3 && right.Text.Length <= 3;
     }
 
     private void CheckEmDashSpacing(IReadOnlyList<Token> tokens, int i, Token dashToken, IDiagnosticCollector collector)
@@ -338,7 +351,15 @@ public sealed class PunctuationAnalyzer : BaseSentenceAnalyzer
             return;
         }
 
-        if (prev?.Kind == TokenKind.Whitespace && missingAfter)
+        else if (prev is null && missingAfter)
+        {
+            ReportReplacement(
+                collector,
+                [dashToken, next!],
+                UkrainianRuleCatalog.PunctMissingSpaceDashId,
+                $"— {next!.Text}");
+        }
+        else if (prev?.Kind == TokenKind.Whitespace && missingAfter)
         {
             Token? prevWord = i > 1 ? tokens[i - 2] : null;
             if (prevWord is { Kind: TokenKind.Word })
