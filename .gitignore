@@ -164,16 +164,6 @@ coverage
 *.lcov
 .nyc_output
 
-# Metasyntactic variables & generic test files
-*foo
-*bar
-*fubar
-*foobar
-*baz
-*qux
-*testing
-*lol
-
 # ==========================================
 # Operating Systems
 # ==========================================
